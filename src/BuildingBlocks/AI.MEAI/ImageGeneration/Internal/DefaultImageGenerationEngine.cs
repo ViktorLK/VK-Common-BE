@@ -106,7 +106,7 @@ internal sealed class DefaultImageGenerationEngine(
         }
         catch (Exception ex)
         {
-            return AIMEAIErrorMapper.MapToResult<VKImageGenerationResponse>(ex);
+            return AIMEAIErrorMapper.MapToResult<VKImageGenerationResponse>(ex, _serviceProvider.GetServices<IVKMEAIProviderAdapter>());
         }
     }
 }

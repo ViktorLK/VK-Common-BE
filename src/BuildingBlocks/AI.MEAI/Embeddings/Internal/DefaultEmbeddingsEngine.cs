@@ -13,10 +13,12 @@ namespace VK.Blocks.AI.MEAI.Embeddings.Internal;
 /// Adheres to ARCH-02 (Port-and-Adapter) and CS.01.
 /// </summary>
 internal sealed class DefaultEmbeddingsEngine(
-    IEmbeddingGenerator<string, Embedding<float>> generator)
+    IEmbeddingGenerator<string, Embedding<float>> generator,
+    IServiceProvider? serviceProvider = null)
     : IVKEmbeddingsEngine
 {
     private readonly IEmbeddingGenerator<string, Embedding<float>> _defaultGenerator = VKGuard.NotNull(generator);
+    private readonly IServiceProvider? _serviceProvider = serviceProvider;
 
     public async Task<VKResult<VKVector>> GenerateAsync(string text, CancellationToken cancellationToken = default)
     {
@@ -35,8 +37,9 @@ internal sealed class DefaultEmbeddingsEngine(
         }
         catch (Exception ex)
         {
-            return AIMEAIErrorMapper.MapToResult<VKVector>(ex);
+            return AIMEAIErrorMapper.MapToResult<VKVector>(
+                ex,
+                _serviceProvider?.GetServices<IVKMEAIProviderAdapter>());
         }
     }
 }
-

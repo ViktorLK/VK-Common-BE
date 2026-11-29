@@ -1,14 +1,12 @@
 using System;
-using System.ClientModel;
-using System.ClientModel.Primitives;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Net.Http.Headers;
-using Mscc.GenerativeAI.Types;
 
 namespace VK.Blocks.AI.MEAI.Common.Shared;
 
 /// <summary>
-/// Extracts positive <c>Retry-After</c> / <c>retry-after-ms</c> delays from HTTP responses and SDK exceptions.
+/// Extracts positive <c>Retry-After</c> / <c>retry-after-ms</c> delays from HTTP responses and provider-adapter exceptions.
 /// </summary>
 internal static class AIMEAIRetryAfterHelper
 {
@@ -43,35 +41,10 @@ internal static class AIMEAIRetryAfterHelper
         return null;
     }
 
-    public static TimeSpan? Extract(PipelineResponseHeaders? headers, TimeProvider timeProvider)
-    {
-        if (headers is null)
-        {
-            return null;
-        }
-
-        if (headers.TryGetValue("Retry-After", out string? rawRetryAfter))
-        {
-            TimeSpan? parsed = ParseRawValue(rawRetryAfter, timeProvider);
-            if (parsed.HasValue)
-            {
-                return parsed;
-            }
-        }
-
-        if (headers.TryGetValue("retry-after-ms", out string? rawMs))
-        {
-            TimeSpan? parsedMs = ParseMilliseconds(rawMs);
-            if (parsedMs.HasValue)
-            {
-                return parsedMs;
-            }
-        }
-
-        return null;
-    }
-
-    public static TimeSpan? Extract(Exception? exception, TimeProvider timeProvider)
+    public static TimeSpan? Extract(
+        Exception? exception,
+        TimeProvider timeProvider,
+        IEnumerable<IVKMEAIProviderAdapter>? providerAdapters = null)
     {
         if (exception is null)
         {
@@ -87,13 +60,19 @@ internal static class AIMEAIRetryAfterHelper
             }
         }
 
-        return exception switch
+        if (providerAdapters is not null)
         {
-            ClientResultException clientEx => Extract(clientEx.GetRawResponse()?.Headers, timeProvider),
-            GeminiApiTimeoutException geminiTimeoutEx => Extract(geminiTimeoutEx.Response?.Headers, timeProvider),
-            GeminiApiException geminiEx => Extract(geminiEx.Response?.Headers, timeProvider),
-            _ => null
-        };
+            foreach (IVKMEAIProviderAdapter adapter in providerAdapters)
+            {
+                TimeSpan? adapterRetryAfter = adapter.TryExtractRetryAfter(exception, timeProvider);
+                if (adapterRetryAfter is { } ra && ra > TimeSpan.Zero)
+                {
+                    return ra;
+                }
+            }
+        }
+
+        return null;
     }
 
     private static TimeSpan? ExtractCondition(RetryConditionHeaderValue condition, TimeProvider timeProvider)
@@ -107,28 +86,6 @@ internal static class AIMEAIRetryAfterHelper
         {
             TimeSpan diff = date - timeProvider.GetUtcNow();
             return diff > TimeSpan.Zero ? diff : null;
-        }
-
-        return null;
-    }
-
-    private static TimeSpan? ParseRawValue(string? rawValue, TimeProvider timeProvider)
-    {
-        if (string.IsNullOrWhiteSpace(rawValue))
-        {
-            return null;
-        }
-
-        if (RetryConditionHeaderValue.TryParse(rawValue, out RetryConditionHeaderValue? parsed))
-        {
-            return ExtractCondition(parsed, timeProvider);
-        }
-
-        if (double.TryParse(rawValue, NumberStyles.Float, CultureInfo.InvariantCulture, out double seconds) &&
-            double.IsFinite(seconds) &&
-            seconds > 0)
-        {
-            return TimeSpan.FromSeconds(seconds);
         }
 
         return null;

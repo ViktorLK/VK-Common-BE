@@ -1,23 +1,17 @@
 #pragma warning disable MEAI001
 
 using System;
-using System.ClientModel;
-using System.ClientModel.Primitives;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
-using Azure.AI.OpenAI;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Mscc.GenerativeAI;
-using Mscc.GenerativeAI.Microsoft;
-using OllamaSharp;
-using OpenAI;
 using VK.Blocks.AI.MEAI.Chat.Internal;
 using VK.Blocks.AI.MEAI.Embeddings.Internal;
 using VK.Blocks.AI.MEAI.Governance.Internal;
@@ -28,7 +22,7 @@ namespace VK.Blocks.AI.MEAI.Common.Shared;
 /// <summary>
 /// Factory for building MEAI IChatClient, IEmbeddingGenerator, and related AI clients from typed options
 /// wrapped with a deterministic pipeline of DelegatingChatClient middlewares.
-/// Adheres to ARCH-05, OR.03, R1-R4, T1-T3, and G1-G3.
+/// Adheres to ARCH-02, ARCH-05, OR.03, MEA-02, and MEA-03.
 /// </summary>
 internal static class AIMEAIClientFactory
 {
@@ -46,7 +40,7 @@ internal static class AIMEAIClientFactory
         var httpFactory = serviceProvider.GetRequiredService<IHttpClientFactory>();
         var httpClient = ResolveHttpClient(httpFactory, providerSettings.Provider);
 
-        var adapter = ResolveAdapter(serviceProvider, providerSettings.Provider, requireExplicitRegistration: true);
+        var adapter = ResolveAdapter(serviceProvider, providerSettings.Provider);
         var baseClient = adapter.CreateChatClient(providerSettings, httpClient);
 
         // Wrap with pipeline middlewares adhering to deterministic order (ARCH-05, MEA-03, SYN-05)
@@ -83,7 +77,7 @@ internal static class AIMEAIClientFactory
             builder.Use(inner => new IdempotencyChatClient(inner, cache, serializer));
         }
 
-        // 3. Function invocation (single ownership gate per G3)
+        // 3. Function invocation (single ownership gate per MEA-01 / MEA-03)
         if (chainSettings.EnableFunctionInvocation)
         {
             builder.Use(inner =>
@@ -110,50 +104,61 @@ internal static class AIMEAIClientFactory
         if (chainSettings.EnableTokenGovernance)
         {
             var tokenCounter = serviceProvider.GetService<IVKTokenCounter>();
-            var rateLimiter = serviceProvider.GetService<IVKTokenRateLimiter>();
-            var usageAggregator = serviceProvider.GetService<IVKTokenUsageAggregator>();
-            if (tokenCounter is not null || rateLimiter is not null || usageAggregator is not null)
+            if (tokenCounter is not null)
             {
                 var logger = serviceProvider.GetRequiredService<ILoggerFactory>().CreateLogger(VKAIMEAIDiagnosticsConstants.ServiceName);
                 // [MEA-04] Hard request cap only; context pruning belongs to AI.Psyche and AI.AgentFramework.
                 builder.Use(inner => new TokenGovernanceChatClient(
                     inner,
                     tokenCounter,
-                    contextPruner: null,
-                    rateLimiter,
-                    usageAggregator,
                     chainSettings.MaxContextTokens,
                     logger));
             }
         }
 
-        // 5. Routing / Failover (optional: wired when Synapse or routing services are registered)
+        // 5. Routing / Failover (optional: wired when Synapse routing or invocation observation is registered)
+        // [SYN-03] In Gateway cost-only mode (routingPolicy is NoOp or absent while !invocationObserver.IsNoOp),
+        // AIFailoverChatClient must still be wired so OnRoutingUpdateAsync reports ScopeKey and CorrelationTags.
         var routingPolicy = serviceProvider.GetService<IVKAIRoutingPolicy>();
         var invocationObserver = serviceProvider.GetService<IVKAIInvocationObserver>();
         var guidGenerator = serviceProvider.GetService<IVKGuidGenerator>();
         var routingTimeProvider = serviceProvider.GetService<TimeProvider>();
-        if (routingPolicy is not null && invocationObserver is not null && guidGenerator is not null)
+        var hasRoutingOrObserver =
+            (routingPolicy is not null && invocationObserver is not null) ||
+            (routingPolicy is not null && !routingPolicy.IsNoOp) ||
+            (invocationObserver is not null && !invocationObserver.IsNoOp);
+
+        if (hasRoutingOrObserver && guidGenerator is not null)
         {
+            var effectiveRoutingPolicy = routingPolicy ?? NoOpGatewayRoutingPolicy.Instance;
+            var effectiveObserver = invocationObserver ?? NoOpGatewayInvocationObserver.Instance;
             var meaiOptions = serviceProvider.GetService<IOptions<VKAIMEAIOptions>>()?.Value;
             var maxTotalAttempts = Math.Max(1, meaiOptions?.TransportResilience.MaxTotalAttempts ?? 4);
             var candidateClients = new ConcurrentDictionary<string, IChatClient>(StringComparer.OrdinalIgnoreCase);
+            var transientClients = new ConcurrentQueue<IChatClient>();
+            var providerAdapters = serviceProvider.GetServices<IVKMEAIProviderAdapter>().ToArray();
 
             builder.Use(inner => new AIFailoverChatClient(
                 inner,
-                routingPolicy,
-                invocationObserver,
+                effectiveRoutingPolicy,
+                effectiveObserver,
                 guidGenerator,
                 routingTimeProvider,
-                candidate => ResolveCandidateChatClient(
+                candidateClientResolver: null,
+                maxTotalAttempts,
+                onDispose: () => DisposeCandidateClients(candidateClients, transientClients, inner),
+                providerAdapters: providerAdapters,
+                asyncCandidateClientResolver: (candidate, scopeKey, ct) => ResolveCandidateChatClientAsync(
                     candidate,
+                    scopeKey,
                     inner,
                     providerSettings,
                     meaiOptions,
                     candidateClients,
+                    transientClients,
                     httpFactory,
-                    serviceProvider),
-                maxTotalAttempts,
-                onDispose: () => DisposeCandidateClients(candidateClients, inner)));
+                    serviceProvider,
+                    ct)));
         }
 
         return builder.Build();
@@ -173,7 +178,7 @@ internal static class AIMEAIClientFactory
         var httpFactory = serviceProvider.GetRequiredService<IHttpClientFactory>();
         var httpClient = ResolveHttpClient(httpFactory, providerSettings.Provider);
 
-        var adapter = ResolveAdapter(serviceProvider, providerSettings.Provider, requireExplicitRegistration: false);
+        var adapter = ResolveAdapter(serviceProvider, providerSettings.Provider);
         var baseGenerator = adapter.CreateEmbeddingGenerator(providerSettings, httpClient);
 
         // Wrap with pipeline middlewares adhering to deterministic order (ARCH-05, ADR-021)
@@ -209,7 +214,7 @@ internal static class AIMEAIClientFactory
 
         var httpFactory = serviceProvider.GetRequiredService<IHttpClientFactory>();
         var httpClient = ResolveHttpClient(httpFactory, options.Provider);
-        var adapter = ResolveAdapter(serviceProvider, options.Provider, requireExplicitRegistration: false);
+        var adapter = ResolveAdapter(serviceProvider, options.Provider);
 
         return adapter.CreateTextToSpeechClient(options, httpClient);
     }
@@ -223,7 +228,7 @@ internal static class AIMEAIClientFactory
 
         var httpFactory = serviceProvider.GetRequiredService<IHttpClientFactory>();
         var httpClient = ResolveHttpClient(httpFactory, options.Provider);
-        var adapter = ResolveAdapter(serviceProvider, options.Provider, requireExplicitRegistration: false);
+        var adapter = ResolveAdapter(serviceProvider, options.Provider);
 
         return adapter.CreateSpeechToTextClient(options, httpClient);
     }
@@ -237,52 +242,106 @@ internal static class AIMEAIClientFactory
 
         var httpFactory = serviceProvider.GetRequiredService<IHttpClientFactory>();
         var httpClient = ResolveHttpClient(httpFactory, options.Provider);
-        var adapter = ResolveAdapter(serviceProvider, options.Provider, requireExplicitRegistration: false);
+        var adapter = ResolveAdapter(serviceProvider, options.Provider);
 
         return adapter.CreateImageGenerator(options, httpClient);
     }
 
     [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
-        Justification = "Resolved candidate IChatClient instances are cached and disposed with the AIFailoverChatClient pipeline.")]
-    private static IChatClient ResolveCandidateChatClient(
+        Justification = "Resolved candidate IChatClient instances are tracked and disposed with the AIFailoverChatClient pipeline.")]
+    private static async ValueTask<IChatClient?> ResolveCandidateChatClientAsync(
         VKAIRouteCandidate candidate,
+        VKAIScopeKey? scopeKey,
         IChatClient innerClient,
         VKAIMEAIProviderSettings currentProviderSettings,
         VKAIMEAIOptions? meaiOptions,
         ConcurrentDictionary<string, IChatClient> candidateClients,
+        ConcurrentQueue<IChatClient> transientClients,
         IHttpClientFactory httpFactory,
-        IServiceProvider serviceProvider)
+        IServiceProvider serviceProvider,
+        CancellationToken cancellationToken)
     {
-        if (meaiOptions is null || meaiOptions.ProviderSettings.Count == 0)
+        string? matchedKey = null;
+        VKAIMEAIProviderSettings? targetSettings = null;
+
+        if (meaiOptions is not null &&
+            meaiOptions.ProviderSettings.Count > 0 &&
+            TryResolveCandidateProviderSettings(candidate, meaiOptions, out var resolvedKey, out var resolvedSettings))
+        {
+            matchedKey = resolvedKey;
+            targetSettings = resolvedSettings;
+        }
+        else if (Enum.TryParse<VKAIProviderType>(candidate.Provider, ignoreCase: true, out var parsedProvider) &&
+                 (!string.IsNullOrWhiteSpace(candidate.CredentialRef) || candidate.Endpoint is not null))
+        {
+            matchedKey = candidate.ConnectionId;
+            targetSettings = new VKAIMEAIProviderSettings { Provider = parsedProvider };
+        }
+        else
         {
             return innerClient;
         }
 
-        if (!TryResolveCandidateProviderSettings(candidate, meaiOptions, out var matchedKey, out var targetSettings))
+        // [MEA-02] Resolve dynamic CredentialRef secrets on demand without caching plaintext in enumerable state.
+        VKSensitiveString? resolvedApiKey = null;
+        var hasCredentialRef = !string.IsNullOrWhiteSpace(candidate.CredentialRef);
+        if (hasCredentialRef)
         {
-            return innerClient;
-        }
+            var credentialResolver = serviceProvider.GetService<IVKAICredentialResolver>();
+            if (credentialResolver is null)
+            {
+                throw new AISecurityException(VKAIErrors.AuthenticationFailed, 1.0f);
+            }
 
-        if (IsSameProviderSettings(targetSettings, currentProviderSettings))
-        {
-            return innerClient;
+            var effectiveScopeKey = scopeKey ?? new VKAIScopeKey(
+                !string.IsNullOrWhiteSpace(candidate.ConnectionId) ? candidate.ConnectionId : "default");
+            var credentialResult = await credentialResolver
+                .ResolveAsync(effectiveScopeKey, candidate.CredentialRef!, cancellationToken)
+                .ConfigureAwait(false);
+            if (credentialResult.IsFailure)
+            {
+                throw new AISecurityException(credentialResult.FirstError, 1.0f);
+            }
+
+            resolvedApiKey = credentialResult.Value;
         }
 
         var candidateModel = !string.IsNullOrWhiteSpace(candidate.DeploymentName)
             ? candidate.DeploymentName
             : candidate.ModelId;
         var hasCustomCandidateModel = string.IsNullOrWhiteSpace(targetSettings.ChatModelId) && !string.IsNullOrWhiteSpace(candidateModel);
-        var cacheKey = hasCustomCandidateModel
-            ? $"{matchedKey}:{candidateModel}"
-            : matchedKey;
+        var candidateEndpoint = candidate.Endpoint?.ToString();
+        var effectiveSettings = targetSettings with
+        {
+            ApiKey = resolvedApiKey ?? targetSettings.ApiKey,
+            Endpoint = !string.IsNullOrWhiteSpace(candidateEndpoint) ? candidateEndpoint : targetSettings.Endpoint,
+            ChatModelId = hasCustomCandidateModel ? candidateModel : targetSettings.ChatModelId
+        };
+
+        if (IsSameProviderSettings(effectiveSettings, currentProviderSettings))
+        {
+            return innerClient;
+        }
+
+        if (hasCredentialRef)
+        {
+            var dynamicHttpClient = ResolveHttpClient(httpFactory, effectiveSettings.Provider);
+            var dynamicAdapter = ResolveAdapter(serviceProvider, effectiveSettings.Provider);
+            var dynamicClient = dynamicAdapter.CreateChatClient(effectiveSettings, dynamicHttpClient);
+            transientClients.Enqueue(dynamicClient);
+            return dynamicClient;
+        }
+
+        var cacheKey = hasCustomCandidateModel ? $"{matchedKey}:{candidateModel}" : matchedKey;
+        if (!string.IsNullOrWhiteSpace(candidateEndpoint))
+        {
+            cacheKey = $"{cacheKey}:{candidateEndpoint}";
+        }
 
         return candidateClients.GetOrAdd(cacheKey, _ =>
         {
-            var effectiveSettings = hasCustomCandidateModel
-                ? targetSettings with { ChatModelId = candidateModel }
-                : targetSettings;
             var candidateHttpClient = ResolveHttpClient(httpFactory, effectiveSettings.Provider);
-            var candidateAdapter = ResolveAdapter(serviceProvider, effectiveSettings.Provider, requireExplicitRegistration: true);
+            var candidateAdapter = ResolveAdapter(serviceProvider, effectiveSettings.Provider);
             return candidateAdapter.CreateChatClient(effectiveSettings, candidateHttpClient);
         });
     }
@@ -349,223 +408,25 @@ internal static class AIMEAIClientFactory
         => httpFactory.CreateClient(VKAIMEAIDiagnosticsConstants.GetHttpClientName(provider))
            ?? httpFactory.CreateClient(VKAIMEAIDiagnosticsConstants.HttpClientName);
 
-    private static IMEAIProviderAdapter ResolveAdapter(
+    // [MEA-02] Explicit adapter resolution without concrete/reflection fallback.
+    private static IVKMEAIProviderAdapter ResolveAdapter(
         IServiceProvider serviceProvider,
-        VKAIProviderType provider,
-        bool requireExplicitRegistration)
+        VKAIProviderType provider)
     {
-        var registered = System.Linq.Enumerable.ToList(serviceProvider.GetServices<IMEAIProviderAdapter>());
-        var match = System.Linq.Enumerable.FirstOrDefault(registered, a => a.Provider == provider);
+        var registered = serviceProvider.GetServices<IVKMEAIProviderAdapter>();
+        var match = registered.FirstOrDefault(a => a.Provider == provider);
         if (match is not null)
         {
             return match;
         }
 
-        if (requireExplicitRegistration || registered.Count > 0)
-        {
-            throw new NotSupportedException(
-                $"Provider '{provider}' is not registered. Call Add{provider}() on the AI.MEAI builder.");
-        }
-
-        return provider switch
-        {
-            VKAIProviderType.OpenAI => new OpenAIProviderAdapter(),
-            VKAIProviderType.AzureOpenAI => new AzureOpenAIProviderAdapter(),
-            VKAIProviderType.Ollama => new OllamaProviderAdapter(),
-            VKAIProviderType.Google => new GoogleProviderAdapter(),
-            VKAIProviderType.Custom or VKAIProviderType.DeepSeek or VKAIProviderType.XAI or VKAIProviderType.Mistral => new OpenAICompatibleProviderAdapter(provider),
-            _ => throw new NotSupportedException($"Provider '{provider}' is not supported.")
-        };
-    }
-
-    // Shared OpenAI-compatible wire-protocol adapter helpers (R3, T2)
-    internal static IChatClient CreateOpenAIWireChatClient(VKAIMEAIProviderSettings options, HttpClient httpClient)
-    {
-        var rawModelId = options.Provider == VKAIProviderType.AzureOpenAI
-            ? (options.ChatModelId ?? throw new InvalidOperationException("ChatModelId (Deployment Name) is required for Azure OpenAI."))
-            : (options.ChatModelId ?? "gpt-4o-mini");
-        var modelId = options.ResolveModelOrDeployment(rawModelId) ?? rawModelId;
-
-        var client = CreateOpenAICompatibleClient(options, httpClient, "chat");
-        return client.GetChatClient(modelId).AsIChatClient();
-    }
-
-    internal static IEmbeddingGenerator<string, Embedding<float>> CreateOpenAIWireEmbeddingGenerator(
-        VKAIMEAIProviderSettings options,
-        HttpClient httpClient)
-    {
-        var rawModelId = options.Provider == VKAIProviderType.AzureOpenAI
-            ? (options.EmbeddingModelId ?? throw new InvalidOperationException("EmbeddingModelId (Deployment Name) is required for Azure OpenAI."))
-            : (options.EmbeddingModelId ?? "text-embedding-3-small");
-        var modelId = options.ResolveModelOrDeployment(rawModelId) ?? rawModelId;
-
-        var client = CreateOpenAICompatibleClient(options, httpClient, "embeddings");
-        return client.GetEmbeddingClient(modelId).AsIEmbeddingGenerator();
-    }
-
-    internal static ITextToSpeechClient CreateOpenAIWireTextToSpeechClient(
-        VKAIMEAIProviderSettings options,
-        HttpClient httpClient)
-    {
-        var rawModelId = options.SpeechModelId ?? options.ChatModelId ?? "tts-1";
-        var modelId = options.ResolveModelOrDeployment(rawModelId) ?? rawModelId;
-        var client = CreateOpenAICompatibleClient(options, httpClient, "text-to-speech");
-        return client.GetAudioClient(modelId).AsITextToSpeechClient();
-    }
-
-    internal static ISpeechToTextClient CreateOpenAIWireSpeechToTextClient(
-        VKAIMEAIProviderSettings options,
-        HttpClient httpClient)
-    {
-        var rawModelId = options.TranscriptionModelId ?? options.ChatModelId ?? "whisper-1";
-        var modelId = options.ResolveModelOrDeployment(rawModelId) ?? rawModelId;
-        var client = CreateOpenAICompatibleClient(options, httpClient, "speech-to-text");
-        return client.GetAudioClient(modelId).AsISpeechToTextClient();
-    }
-
-    internal static IImageGenerator CreateOpenAIWireImageGenerator(
-        VKAIMEAIProviderSettings options,
-        HttpClient httpClient)
-    {
-        var rawModelId = options.ImageModelId ?? options.ChatModelId ?? "dall-e-3";
-        var modelId = options.ResolveModelOrDeployment(rawModelId) ?? rawModelId;
-        var client = CreateOpenAICompatibleClient(options, httpClient, "image generation");
-        return client.GetImageClient(modelId).AsIImageGenerator();
-    }
-
-    private static OpenAIClient CreateOpenAICompatibleClient(
-        VKAIMEAIProviderSettings options,
-        HttpClient httpClient,
-        string operationContext)
-    {
-        var apiKey = options.ApiKey?.Reveal() ?? string.Empty;
-
-        if (options.Provider == VKAIProviderType.AzureOpenAI)
-        {
-            var endpoint = options.Endpoint ?? throw new InvalidOperationException($"Endpoint is required for Azure OpenAI {operationContext}.");
-            var azureOptions = new AzureOpenAIClientOptions
-            {
-                RetryPolicy = new ClientRetryPolicy(maxRetries: 0),
-                Transport = new HttpClientPipelineTransport(httpClient)
-            };
-
-            if (options.TimeoutSeconds > 0)
-            {
-                azureOptions.NetworkTimeout = TimeSpan.FromSeconds(options.TimeoutSeconds);
-            }
-
-            return new AzureOpenAIClient(new Uri(endpoint), new ApiKeyCredential(apiKey), azureOptions);
-        }
-
-        var openAIOptions = new OpenAIClientOptions
-        {
-            RetryPolicy = new ClientRetryPolicy(maxRetries: 0),
-            Transport = new HttpClientPipelineTransport(httpClient)
-        };
-
-        if (options.Endpoint is not null)
-        {
-            openAIOptions.Endpoint = new Uri(options.Endpoint);
-        }
-
-        if (options.TimeoutSeconds > 0)
-        {
-            openAIOptions.NetworkTimeout = TimeSpan.FromSeconds(options.TimeoutSeconds);
-        }
-
-        if (!string.IsNullOrEmpty(options.OrganizationId))
-        {
-            openAIOptions.OrganizationId = options.OrganizationId;
-        }
-
-        if (!string.IsNullOrEmpty(options.ProjectId))
-        {
-            openAIOptions.ProjectId = options.ProjectId;
-        }
-
-        return new OpenAIClient(new ApiKeyCredential(apiKey), openAIOptions);
-    }
-
-    internal static OllamaApiClient CreateOllamaChatClient(VKAIMEAIProviderSettings options, HttpClient httpClient)
-    {
-        var endpoint = options.Endpoint ?? "http://localhost:11434";
-        var modelId = options.ChatModelId ?? "llama3.2";
-
-        // OllamaSharp 5.5.2 has no internal retry mechanism; outbound retries are governed solely by AIMEAITransportResilienceHandler.
-        var client = new OllamaApiClient(httpClient, endpoint);
-        client.SelectedModel = modelId;
-        return client;
-    }
-
-    internal static OllamaApiClient CreateOllamaEmbeddingGenerator(
-        VKAIMEAIProviderSettings options,
-        HttpClient httpClient)
-    {
-        var endpoint = options.Endpoint ?? "http://localhost:11434";
-        var modelId = options.EmbeddingModelId ?? "nomic-embed-text";
-
-        // OllamaSharp 5.5.2 has no internal retry mechanism; outbound retries are governed solely by AIMEAITransportResilienceHandler.
-        var client = new OllamaApiClient(httpClient, endpoint);
-        client.SelectedModel = modelId;
-        return client;
-    }
-
-    [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
-        Justification = "Ownership of the inner GeminiChatClient is transferred to GoogleNoRetryChatClient.")]
-    internal static IChatClient CreateGoogleChatClient(VKAIMEAIProviderSettings options, HttpClient httpClient)
-    {
-        var modelId = options.ChatModelId ?? "gemini-2.5-flash";
-
-        var cleanModel = modelId.Replace("models/", "", StringComparison.OrdinalIgnoreCase);
-        var googleAi = CreateGoogleClient(options, httpClient);
-        return new GoogleNoRetryChatClient(new GeminiChatClient(googleAi.GenerativeModel(cleanModel)));
-    }
-
-    internal static GeminiEmbeddingGenerator CreateGoogleEmbeddingGenerator(
-        VKAIMEAIProviderSettings options,
-        HttpClient httpClient)
-    {
-        var modelId = options.EmbeddingModelId ?? "text-embedding-004";
-
-        var cleanModel = modelId.Replace("models/", "", StringComparison.OrdinalIgnoreCase);
-        var googleAi = CreateGoogleClient(options, httpClient);
-        return new GeminiEmbeddingGenerator(googleAi.GenerativeModel(cleanModel));
-    }
-
-    internal static ISpeechToTextClient CreateGoogleSpeechToTextClient(
-        VKAIMEAIProviderSettings options,
-        HttpClient httpClient)
-    {
-        var cleanModel = (options.TranscriptionModelId ?? options.ChatModelId ?? "gemini-2.5-flash")
-            .Replace("models/", "", StringComparison.OrdinalIgnoreCase);
-        var googleAi = CreateGoogleClient(options, httpClient);
-        return googleAi.GenerativeModel(cleanModel).AsISpeechToTextClient();
-    }
-
-    private static GoogleAI CreateGoogleClient(VKAIMEAIProviderSettings options, HttpClient httpClient)
-    {
-        var apiKey = options.ApiKey?.Reveal() ?? string.Empty;
-
-        // [MEA-06] Mscc.GenerativeAI BaseModel.SendAsync executes a 1-based retry loop (`index <= retry.Maximum`);
-        // Maximum = 1 with an empty StatusCodes list runs at most 1 HTTP attempt with zero SDK-internal retries.
-        var requestOptions = new Mscc.GenerativeAI.Types.RequestOptions
-        {
-            Retry = new Mscc.GenerativeAI.Types.Retry
-            {
-                Maximum = 1,
-                StatusCodes = []
-            },
-            Timeout = TimeSpan.Zero
-        };
-
-        return new GoogleAI(
-            apiKey: apiKey,
-            httpClientFactory: new ResilientHttpClientFactory(httpClient),
-            requestOptions: requestOptions);
+        throw new NotSupportedException(
+            $"Provider '{provider}' is not registered. Register an IVKMEAIProviderAdapter (e.g. AddOpenAI(), AddAzureOpenAI(), AddGoogle(), AddOllama()) on the AI.MEAI builder.");
     }
 
     private static void DisposeCandidateClients(
         ConcurrentDictionary<string, IChatClient> candidateClients,
+        ConcurrentQueue<IChatClient> transientClients,
         IChatClient fallbackClient)
     {
         foreach (var (_, client) in candidateClients)
@@ -577,58 +438,18 @@ internal static class AIMEAIClientFactory
         }
 
         candidateClients.Clear();
-    }
 
-    /// <summary>
-    /// Ensures <see cref="GeminiChatClient"/> does not re-enable <c>Mscc.GenerativeAI</c> internal retries
-    /// when <see cref="ChatOptions.AdditionalProperties"/> is non-empty (which causes
-    /// <c>AbstractionMapper.ToGeminiGenerateContentRequestOptions</c> to construct a fresh default
-    /// <see cref="Mscc.GenerativeAI.Types.Retry"/>).
-    /// </summary>
-    private sealed class GoogleNoRetryChatClient(IChatClient innerClient) : DelegatingChatClient(innerClient)
-    {
-        public override Task<ChatResponse> GetResponseAsync(
-            IEnumerable<ChatMessage> messages,
-            ChatOptions? options = null,
-            CancellationToken cancellationToken = default)
-            => base.GetResponseAsync(messages, EnsureNoRetryOptions(options), cancellationToken);
-
-        public override IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
-            IEnumerable<ChatMessage> messages,
-            ChatOptions? options = null,
-            CancellationToken cancellationToken = default)
-            => base.GetStreamingResponseAsync(messages, EnsureNoRetryOptions(options), cancellationToken);
-
-        private static ChatOptions? EnsureNoRetryOptions(ChatOptions? options)
+        while (transientClients.TryDequeue(out var transientClient))
         {
-            if (options?.AdditionalProperties is null || options.AdditionalProperties.Count == 0)
+            if (!ReferenceEquals(transientClient, fallbackClient))
             {
-                return options;
+                transientClient.Dispose();
             }
-
-            var cloned = options.Clone();
-            cloned.AdditionalProperties ??= new AdditionalPropertiesDictionary();
-            if (!cloned.AdditionalProperties.ContainsKey("RetryMaximum"))
-            {
-                cloned.AdditionalProperties["RetryMaximum"] = 1;
-            }
-
-            if (!cloned.AdditionalProperties.ContainsKey("RetryStatusCodes"))
-            {
-                cloned.AdditionalProperties["RetryStatusCodes"] = Array.Empty<int>();
-            }
-
-            return cloned;
         }
     }
 
-    private sealed class ResilientHttpClientFactory(HttpClient httpClient) : IHttpClientFactory
-    {
-        public HttpClient CreateClient(string name) => httpClient;
-    }
-
     /// <summary>
-    /// Enforces single tool-invocation ownership per call chain (G3):
+    /// Enforces single tool-invocation ownership per call chain (MEA-01):
     /// when an upstream runtime (e.g. AgentFramework) sets <c>vk.autoInvokeTools = false</c>,
     /// this gate bypasses the inner MEAI <see cref="FunctionInvokingChatClient"/>.
     /// </summary>
@@ -688,5 +509,36 @@ internal static class AIMEAIClientFactory
 
             base.Dispose(disposing);
         }
+    }
+
+    private sealed class NoOpGatewayRoutingPolicy : IVKAIRoutingPolicy
+    {
+        private static readonly VKAIRouteDecision EmptyDecision = new()
+        {
+            Candidates = Array.Empty<VKAIRouteCandidate>(),
+            MaxFailoverAttempts = 0,
+            AllowCrossProviderFailover = false
+        };
+
+        public static NoOpGatewayRoutingPolicy Instance { get; } = new();
+
+        public bool IsNoOp => true;
+
+        public ValueTask<VKResult<VKAIRouteDecision>> DecideAsync(
+            VKAIRouteRequest request,
+            CancellationToken cancellationToken = default)
+            => ValueTask.FromResult(VKResult.Success(EmptyDecision));
+    }
+
+    private sealed class NoOpGatewayInvocationObserver : IVKAIInvocationObserver
+    {
+        public static NoOpGatewayInvocationObserver Instance { get; } = new();
+
+        public bool IsNoOp => true;
+
+        public ValueTask ReportAsync(
+            VKAIInvocationOutcome outcome,
+            CancellationToken cancellationToken = default)
+            => ValueTask.CompletedTask;
     }
 }

@@ -113,18 +113,6 @@ public static partial class VKAIMEAIBuilderExtensions
     }
 
     /// <summary>
-    /// Overrides the default <see cref="IVKAIContextPruner"/> implementation.
-    /// </summary>
-    [System.Obsolete("Context pruning belongs to AI.Psyche (OWN-PROMPT-BUDGET) and AI.AgentFramework (OWN-RUN-CONTEXT-REDUCTION). AI.MEAI enforces hard request caps only (OWN-REQUEST-CAP, MEA-04).")]
-    public static IVKAIMEAIBuilder OverrideContextPruner<TPruner>(this IVKAIMEAIBuilder builder)
-        where TPruner : class, IVKAIContextPruner
-    {
-        VKGuard.NotNull(builder);
-        builder.WithSingleton<VKAIMEAIBlock, IVKAIContextPruner, TPruner>();
-        return builder;
-    }
-
-    /// <summary>
     /// Overrides the default <see cref="IVKAICache"/> implementation.
     /// </summary>
     public static IVKAIMEAIBuilder OverrideAICache<TCache>(this IVKAIMEAIBuilder builder)
@@ -158,61 +146,33 @@ public static partial class VKAIMEAIBuilderExtensions
     }
 
     /// <summary>
-    /// Registers the OpenAI provider adapter for AI.MEAI.
+    /// Registers a provider adapter implementation for AI.MEAI.
     /// </summary>
-    public static IVKAIMEAIBuilder AddOpenAI(this IVKAIMEAIBuilder builder)
-        => AddProvider<OpenAIProviderAdapter>(builder);
-
-    /// <summary>
-    /// Registers the Azure OpenAI provider adapter for AI.MEAI.
-    /// </summary>
-    public static IVKAIMEAIBuilder AddAzureOpenAI(this IVKAIMEAIBuilder builder)
-        => AddProvider<AzureOpenAIProviderAdapter>(builder);
-
-    /// <summary>
-    /// Registers the Ollama provider adapter for AI.MEAI.
-    /// </summary>
-    public static IVKAIMEAIBuilder AddOllama(this IVKAIMEAIBuilder builder)
-        => AddProvider<OllamaProviderAdapter>(builder);
-
-    /// <summary>
-    /// Registers the Google Gemini provider adapter for AI.MEAI.
-    /// </summary>
-    public static IVKAIMEAIBuilder AddGoogle(this IVKAIMEAIBuilder builder)
-        => AddProvider<GoogleProviderAdapter>(builder);
-
-    /// <summary>
-    /// Registers an OpenAI-compatible provider adapter (e.g. Custom, DeepSeek, XAI, Mistral) for AI.MEAI.
-    /// </summary>
-    public static IVKAIMEAIBuilder AddOpenAICompatible(
-        this IVKAIMEAIBuilder builder,
-        VKAIProviderType provider = VKAIProviderType.Custom)
+    public static IVKAIMEAIBuilder AddProviderAdapter<TAdapter>(this IVKAIMEAIBuilder builder)
+        where TAdapter : class, IVKMEAIProviderAdapter
     {
         VKGuard.NotNull(builder);
-        var alreadyRegistered = Enumerable.Any(
-            builder.Services,
-            d => d.ServiceType == typeof(IMEAIProviderAdapter) &&
-                 d.ImplementationInstance is IMEAIProviderAdapter adapter &&
-                 adapter.Provider == provider);
-        if (!alreadyRegistered)
-        {
-            builder.Services.Add(ServiceDescriptor.Singleton<IMEAIProviderAdapter>(new OpenAICompatibleProviderAdapter(provider)));
-        }
-
+        builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IVKMEAIProviderAdapter, TAdapter>());
         return builder;
     }
 
     /// <summary>
-    /// Registers all built-in AI.MEAI provider adapters.
+    /// Registers a provider adapter instance for AI.MEAI if an adapter for its <see cref="IVKMEAIProviderAdapter.Provider"/> is not already registered.
     /// </summary>
-    public static IVKAIMEAIBuilder AddAllProviders(this IVKAIMEAIBuilder builder)
-        => builder.AddOpenAI().AddAzureOpenAI().AddOllama().AddGoogle().AddOpenAICompatible();
-
-    private static IVKAIMEAIBuilder AddProvider<TAdapter>(IVKAIMEAIBuilder builder)
-        where TAdapter : class, IMEAIProviderAdapter
+    public static IVKAIMEAIBuilder AddProviderAdapter(this IVKAIMEAIBuilder builder, IVKMEAIProviderAdapter adapter)
     {
         VKGuard.NotNull(builder);
-        builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IMEAIProviderAdapter, TAdapter>());
+        VKGuard.NotNull(adapter);
+        var alreadyRegistered = Enumerable.Any(
+            builder.Services,
+            d => d.ServiceType == typeof(IVKMEAIProviderAdapter) &&
+                 d.ImplementationInstance is IVKMEAIProviderAdapter existing &&
+                 existing.Provider == adapter.Provider);
+        if (!alreadyRegistered)
+        {
+            builder.Services.Add(ServiceDescriptor.Singleton<IVKMEAIProviderAdapter>(adapter));
+        }
+
         return builder;
     }
 }

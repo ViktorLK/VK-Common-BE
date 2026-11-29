@@ -1,5 +1,4 @@
 using System;
-using System.ClientModel;
 using System.Collections.Generic;
 using System.Net.Http;
 using System.Runtime.CompilerServices;
@@ -22,17 +21,20 @@ internal sealed class AttemptScopedChatClient : DelegatingChatClient
     private readonly VKResilienceContext _attemptContext;
     private readonly string? _candidateModelId;
     private readonly TimeProvider _timeProvider;
+    private readonly IEnumerable<IVKMEAIProviderAdapter>? _providerAdapters;
 
     public AttemptScopedChatClient(
         IChatClient innerClient,
         VKResilienceContext attemptContext,
         string? candidateModelId,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        IEnumerable<IVKMEAIProviderAdapter>? providerAdapters = null)
         : base(VKGuard.NotNull(innerClient))
     {
         _attemptContext = VKGuard.NotNull(attemptContext);
         _candidateModelId = candidateModelId;
         _timeProvider = VKGuard.NotNull(timeProvider);
+        _providerAdapters = providerAdapters;
     }
 
     public AttemptTelemetry Telemetry { get; } = new();
@@ -55,7 +57,7 @@ internal sealed class AttemptScopedChatClient : DelegatingChatClient
         catch (Exception ex)
         {
             Telemetry.CaptureFromScope(scope);
-            Telemetry.CaptureFromException(ex, _timeProvider);
+            Telemetry.CaptureFromException(ex, _timeProvider, _providerAdapters);
             PropagateRetryAfterToException(ex, Telemetry.RetryAfter);
             throw;
         }
@@ -91,7 +93,7 @@ internal sealed class AttemptScopedChatClient : DelegatingChatClient
             catch (Exception ex)
             {
                 Telemetry.CaptureFromScope(scope);
-                Telemetry.CaptureFromException(ex, _timeProvider);
+                Telemetry.CaptureFromException(ex, _timeProvider, _providerAdapters);
                 PropagateRetryAfterToException(ex, Telemetry.RetryAfter);
                 throw;
             }
@@ -109,7 +111,7 @@ internal sealed class AttemptScopedChatClient : DelegatingChatClient
                 catch (Exception ex)
                 {
                     Telemetry.CaptureFromScope(scope);
-                    Telemetry.CaptureFromException(ex, _timeProvider);
+                    Telemetry.CaptureFromException(ex, _timeProvider, _providerAdapters);
                     PropagateRetryAfterToException(ex, Telemetry.RetryAfter);
                     throw;
                 }
@@ -205,18 +207,13 @@ internal sealed class AttemptScopedChatClient : DelegatingChatClient
             }
         }
 
-        public void CaptureFromException(Exception ex, TimeProvider timeProvider)
+        public void CaptureFromException(
+            Exception ex,
+            TimeProvider timeProvider,
+            IEnumerable<IVKMEAIProviderAdapter>? providerAdapters = null)
         {
-            HttpStatusCode ??= ex switch
-            {
-                ClientResultException clientEx when clientEx.Status > 0 => clientEx.Status,
-                Mscc.GenerativeAI.Types.GeminiApiTimeoutException geminiTimeoutEx when geminiTimeoutEx.Response is not null => (int)geminiTimeoutEx.Response.StatusCode,
-                Mscc.GenerativeAI.Types.GeminiApiException geminiEx when geminiEx.Response is not null => (int)geminiEx.Response.StatusCode,
-                HttpRequestException httpEx when httpEx.StatusCode.HasValue => (int)httpEx.StatusCode.Value,
-                _ => null
-            };
-
-            RetryAfter ??= AIMEAIRetryAfterHelper.Extract(ex, timeProvider);
+            HttpStatusCode ??= ExtractHttpStatusCode(ex, providerAdapters);
+            RetryAfter ??= AIMEAIRetryAfterHelper.Extract(ex, timeProvider, providerAdapters);
         }
 
         public void CaptureFromResponse(ChatResponse? response)
@@ -251,6 +248,27 @@ internal sealed class AttemptScopedChatClient : DelegatingChatClient
                     HasToolSideEffects = true;
                 }
             }
+        }
+
+        private static int? ExtractHttpStatusCode(
+            Exception ex,
+            IEnumerable<IVKMEAIProviderAdapter>? providerAdapters)
+        {
+            if (providerAdapters is not null)
+            {
+                foreach (IVKMEAIProviderAdapter adapter in providerAdapters)
+                {
+                    int? statusCode = adapter.TryExtractHttpStatusCode(ex);
+                    if (statusCode is > 0)
+                    {
+                        return statusCode.Value;
+                    }
+                }
+            }
+
+            return ex is HttpRequestException httpEx && httpEx.StatusCode.HasValue
+                ? (int)httpEx.StatusCode.Value
+                : null;
         }
 
         private static UsageDetails? ExtractUsageDetails(ChatResponse response)
