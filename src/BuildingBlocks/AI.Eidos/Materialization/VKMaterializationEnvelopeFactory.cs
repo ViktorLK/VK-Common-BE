@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using VK.Blocks.Core;
 
 namespace VK.Blocks.AI.Eidos;
@@ -20,7 +19,7 @@ public static class VKMaterializationEnvelopeFactory
         List<VKMaterializationValidationError> accumulatedErrors,
         int repairAttempts,
         VKMaterializationToleranceMode toleranceMode,
-        long startTimestamp)
+        long durationMs = 0)
     {
         return Create<object>(
             model,
@@ -32,7 +31,7 @@ public static class VKMaterializationEnvelopeFactory
             accumulatedErrors,
             repairAttempts,
             toleranceMode,
-            startTimestamp);
+            durationMs);
     }
 
     public static VKMaterializationEnvelope<T> Create<T>(
@@ -45,11 +44,11 @@ public static class VKMaterializationEnvelopeFactory
         List<VKMaterializationValidationError> accumulatedErrors,
         int repairAttempts,
         VKMaterializationToleranceMode toleranceMode,
-        long startTimestamp) where T : class
+        long durationMs = 0) where T : class
     {
         VKGuard.NotNull(contract);
 
-        var durationMs = (long)Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds;
+        var normalizedDurationMs = Math.Max(0, durationMs);
         var complianceScore = ComputeComplianceScore(model, accumulatedErrors, contract.Schema);
 
         var confidence = new VKMaterializationConfidenceMetadata
@@ -60,7 +59,7 @@ public static class VKMaterializationEnvelopeFactory
             ComplianceScore = complianceScore,
             ToleranceMode = toleranceMode,
             AccumulatedErrors = accumulatedErrors ?? [],
-            DurationMs = durationMs
+            DurationMs = normalizedDurationMs
         };
 
         return new VKMaterializationEnvelope<T>

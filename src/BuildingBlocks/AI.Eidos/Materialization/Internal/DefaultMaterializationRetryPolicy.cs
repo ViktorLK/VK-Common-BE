@@ -27,7 +27,7 @@ internal sealed class DefaultMaterializationRetryPolicy(
             };
         }
 
-        // Tier 1: Auto-Repair in same mode
+        // Advisory corrective prompt for explicit upstream caller retry (never triggers implicit LLM calls in AI.Eidos).
         if (options.EnableAutoRepair && currentAttempt < options.MaxRepairAttempts)
         {
             var correctivePrompt = _repairService.BuildRepairPrompt(validationResult, schema, currentAttempt);
@@ -36,27 +36,15 @@ internal sealed class DefaultMaterializationRetryPolicy(
                 Action = VKMaterializationRetryAction.PromptSelfHealing,
                 TargetMode = currentMode,
                 CorrectivePrompt = correctivePrompt,
-                Reason = $"Auto-repair attempt {currentAttempt + 1} of {options.MaxRepairAttempts}"
+                Reason = $"Advisory repair prompt generated for attempt {currentAttempt + 1} of {options.MaxRepairAttempts}."
             };
         }
 
-        // Tier 2: Partial acceptance check before abort
-        if (options.ToleranceMode == VKMaterializationToleranceMode.Partial)
-        {
-            return new VKMaterializationRetryDecision
-            {
-                Action = VKMaterializationRetryAction.AcceptPartial,
-                TargetMode = currentMode,
-                Reason = "Accepting partial payload under Partial tolerance mode."
-            };
-        }
-
-        // Tier 3: Abort
         return new VKMaterializationRetryDecision
         {
             Action = VKMaterializationRetryAction.Abort,
             TargetMode = currentMode,
-            Reason = "All repair attempts exhausted."
+            Reason = "Validation failed; no further repair attempts configured."
         };
     }
 }

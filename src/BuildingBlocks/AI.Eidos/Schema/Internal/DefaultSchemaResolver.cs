@@ -1,24 +1,32 @@
+using System;
 using System.Collections.Concurrent;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Options;
 using VK.Blocks.Core;
 
 namespace VK.Blocks.AI.Eidos.Schema.Internal;
 
-internal sealed class DefaultSchemaResolver(IVKSchemaFactory schemaFactory) : IVKSchemaResolver
+internal sealed class DefaultSchemaResolver(
+    IVKSchemaFactory schemaFactory,
+    IOptions<VKSchemaOptions>? options = null) : IVKSchemaResolver
 {
-    private readonly ConcurrentDictionary<string, VKAIEidosResponseContract> _registry = new();
+    private readonly ConcurrentDictionary<string, VKAIEidosResponseContract> _versionedRegistry = new(StringComparer.Ordinal);
+    private readonly ConcurrentQueue<string> _versionedOrder = new();
+    private readonly ConcurrentDictionary<string, VKAIEidosResponseContract> _defaultRegistry = new(StringComparer.Ordinal);
+    private readonly ConcurrentQueue<string> _defaultOrder = new();
     private readonly IVKSchemaFactory _schemaFactory = VKGuard.NotNull(schemaFactory);
+    private readonly VKSchemaOptions _options = options?.Value ?? new VKSchemaOptions();
 
     public void RegisterContract(VKAIEidosResponseContract contract)
     {
         VKGuard.NotNull(contract);
-        var key = BuildKey(contract.ContractName, contract.Version);
-        _registry[key] = contract;
 
-        // Also register as default version for contract if no specific version requested
-        var defaultKey = BuildKey(contract.ContractName, null);
-        _registry[defaultKey] = contract;
+        var versionedKey = BuildVersionedKey(contract.ContractName, contract.Version);
+        SetBounded(_versionedRegistry, _versionedOrder, versionedKey, contract);
+
+        // Register latest as default version for contract when no specific version is requested.
+        SetBounded(_defaultRegistry, _defaultOrder, contract.ContractName, contract);
     }
 
     public Task<VKResult<VKAIEidosResponseContract>> ResolveForContextAsync(
@@ -28,22 +36,19 @@ internal sealed class DefaultSchemaResolver(IVKSchemaFactory schemaFactory) : IV
     {
         VKGuard.NotNullOrWhiteSpace(contractName);
 
-        var keys = new[]
+        if (!string.IsNullOrWhiteSpace(version) &&
+            _versionedRegistry.TryGetValue(BuildVersionedKey(contractName, version), out var versionedContract))
         {
-            BuildKey(contractName, version),
-            BuildKey(contractName, null)
-        };
+            return Task.FromResult(VKResult.Success(versionedContract));
+        }
 
-        foreach (var key in keys)
+        if (_defaultRegistry.TryGetValue(contractName, out var defaultContract))
         {
-            if (_registry.TryGetValue(key, out var contract))
-            {
-                return Task.FromResult(VKResult.Success(contract));
-            }
+            return Task.FromResult(VKResult.Success(defaultContract));
         }
 
         return Task.FromResult(VKResult.Failure<VKAIEidosResponseContract>(
-            VKError.NotFound("Eidos.ContractNotFound", $"Contract '{contractName}' was not found.")));
+            VKAIEidosErrors.Schema.ContractNotFound(contractName)));
     }
 
     public async Task<VKAIEidosResponseContract?> ResolveFromArgsAsync(
@@ -72,6 +77,30 @@ internal sealed class DefaultSchemaResolver(IVKSchemaFactory schemaFactory) : IV
         }
     }
 
-    private static string BuildKey(string contractName, string? version)
-        => $"{contractName}:{version ?? "*"}";
+    private void SetBounded(
+        ConcurrentDictionary<string, VKAIEidosResponseContract> registry,
+        ConcurrentQueue<string> order,
+        string key,
+        VKAIEidosResponseContract contract)
+    {
+        var maxEntries = Math.Max(1, _options.MaxRegisteredContracts);
+        if (registry.TryAdd(key, contract))
+        {
+            order.Enqueue(key);
+            while (registry.Count > maxEntries && order.TryDequeue(out var oldestKey))
+            {
+                if (!string.Equals(oldestKey, key, StringComparison.Ordinal))
+                {
+                    registry.TryRemove(oldestKey, out _);
+                }
+            }
+        }
+        else
+        {
+            registry[key] = contract;
+        }
+    }
+
+    private static string BuildVersionedKey(string contractName, string version)
+        => $"{contractName}:{version}";
 }

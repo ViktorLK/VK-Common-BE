@@ -1,7 +1,7 @@
 namespace VK.Blocks.AI.Eidos;
 
 /// <summary>
-/// Possible recovery actions determined by structured retry policy.
+/// Advisory recovery actions produced by <see cref="IVKMaterializationRetryPolicy"/> for explicit caller handling.
 /// </summary>
 public enum VKMaterializationRetryAction : byte
 {
@@ -11,23 +11,18 @@ public enum VKMaterializationRetryAction : byte
     None = 0,
 
     /// <summary>
-    /// Send corrective self-healing prompt to LLM within the same expression mode.
+    /// Advisory decision providing a corrective prompt for an explicit upstream caller retry within the same expression mode.
     /// </summary>
     PromptSelfHealing = 1,
 
     /// <summary>
-    /// Accept partially valid payload based on tolerance mode.
+    /// Abort recovery and return structured validation failure.
     /// </summary>
-    AcceptPartial = 2,
-
-    /// <summary>
-    /// Abort retries and fail gracefully with diagnostic error envelope.
-    /// </summary>
-    Abort = 3
+    Abort = 2
 }
 
 /// <summary>
-/// Evaluation decision returned by <see cref="IVKMaterializationRetryPolicy"/>.
+/// Advisory evaluation decision returned by <see cref="IVKMaterializationRetryPolicy"/>.
 /// Complies with [AP.01].
 /// </summary>
 public sealed record VKMaterializationRetryDecision // [AP.01]

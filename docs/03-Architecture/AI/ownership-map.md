@@ -47,38 +47,38 @@ AI 系 BuildingBlocks における **能力 (Capability) → 唯一の所有モ�
 
 | ID | Capability | Owner | Status | Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| OWN-PORT-CONTRACT | プロバイダ非依存の AI ポート契約と NoOp/InMemory 既定実装 | AI | Confirmed | Ref: ADR-020 |
-| OWN-PORT-ERRORS | AI 共通エラーコード定数と使用量・失敗の共通語彙 | AI | Confirmed | Ref: Synapse C4 |
-| OWN-CATALOG | 静的モデル事実（制限・能力・ライフサイクル） | AI | Confirmed | Ref: Synapse B5 / MEAI §1 |
+| OWN-PORT-CONTRACT | プロバイダ非依存の AI 実行・エージェント・構造化出力・ガバナンス接縫ポート契約と NoOp/InMemory 既定実装 | AI | Confirmed | Ref: ADR-020, ADR-AI-24; `IVKStructuredOutputProcessor` シームを含む; Excludes: Tokenics レート/予算/コスト契約（AI.Synapse 所有） |
+| OWN-PORT-ERRORS | AI 共通エラーコード定数と使用量・失敗の共通語彙 | AI | Confirmed | Ref: Synapse C4; RetryAfterMs/FailureDisposition 含む |
+| OWN-CATALOG | 静的モデル事実（制限・能力・ライフサイクル） | AI | Confirmed | Ref: Synapse B5 / MEAI §1; 接頭辞推測禁止（不明は Unknown） |
 | OWN-TOOL-CONTRACT | ツールのフィルタ・承認・結果切詰めの契約 | AI | Confirmed | 契約のみで実行を持たない。実行点は OWN-TOOL-FILTER; Ref: AgentFramework §3 / MEAI §5 |
-| OWN-TOKEN-COUNT | トークン計数の契約と既定の近似実装 | AI | Confirmed | Psyche・Afferent・Efferent 等の利用側は本契約を使い独自実装しない。実使用量は OWN-USAGE-ACTUAL |
+| OWN-TOKEN-COUNT | トークン計数の契約と既定の近似実装 | AI | Confirmed | Psyche・Afferent・Efferent 等は本契約を使用。実使用量は OWN-USAGE-ACTUAL |
 
 ### Execution
 
 | ID | Capability | Owner | Status | Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| OWN-MODEL-CALL | 単一の論理モデル呼び出しとクライアント構築 | AI.MEAI | Confirmed | |
-| OWN-PROVIDER-TRANSLATION | プロバイダ固有のスキーマ・ツール変換 | AI.MEAI | Confirmed | Excludes: AI.Eidos |
+| OWN-MODEL-CALL | 単一の論理モデル呼び出しとクライアント構築 | AI.MEAI | Confirmed | 具体的なベンダー別アダプタは薄サブパッケージ `AI.MEAI.{OpenAI\|Google\|Ollama}` へ分割済み（ARCH-04） |
+| OWN-PROVIDER-TRANSLATION | プロバイダ固有のスキーマ・ツール変換 | AI.MEAI | Confirmed | Excludes: AI.Eidos; ベンダー固有ワイヤ変換は `AI.MEAI.{OpenAI\|Google\|Ollama}` へ分割済み |
 | OWN-TRANSPORT-RESILIENCE | 単一プロバイダ呼び出し内のリトライと試行ごとのタイムアウト | AI.MEAI | Confirmed | サーキットは OWN-CONN-HEALTH。上位層での再リトライ禁止（Resilience Layering 参照） |
 | OWN-FAILOVER-EXECUTION | 候補接続間のフェイルオーバー実行（試行上限・出力コミット後の切替禁止） | AI.MEAI | Confirmed | 意思決定と健康状態は OWN-ROUTE / OWN-CONN-HEALTH（AI.Synapse）に委譲 |
 | OWN-USAGE-ACTUAL | プロバイダ応答に基づく実使用量の確定（使用量の唯一の真実源） | AI.MEAI | Confirmed | 推定計数は OWN-TOKEN-COUNT。確定した実使用量は IVKAIInvocationObserver 経由で AI.Synapse に報告。Afferent/Efferent は推定のみ利用 |
 | OWN-CALL-IDEMPOTENCY | 論理モデル呼び出し単位の冪等性 | AI.MEAI | Confirmed | ターン保存の冪等性は OWN-TURN-IDEMPOTENCY |
-| OWN-TOOL-LOOP | 1 回のモデル呼び出し内における、モデル要求ツールの実行ループ | AI.MEAI | Provisional | MAF 側設定の最終確認待ち |
+| OWN-TOOL-LOOP | 1 回のモデル呼び出し内における、モデル要求ツールの実行ループ | AI.MEAI | Confirmed | 直接呼び出し時のみ実行。AI.AgentFramework 実行時は単一所有ゲートによりバイパス（OWN-AGENT-RUN が所有） |
 | OWN-TOOL-FILTER | ツール呼び出し前後のフィルタリングと監査の実行点 | AI.MEAI | Confirmed | 契約は OWN-TOOL-CONTRACT |
-| OWN-OUTPUT-EFFECTS | 最終構造化出力に宣言された効果（ドメインイベント・状態変化）の適用 | AI.Efferent | Confirmed | |
+| OWN-OUTPUT-EFFECTS | 最終構造化出力に宣言された効果（ドメインイベント・状態変化）の適用 | AI.Efferent | Confirmed | `IVKOutputEffectHandler` による型付き明示ハンドリング（ドメインプロパティの自動リフレクション禁止） |
 
 ### Policy & State
 
 | ID | Capability | Owner | Status | Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| OWN-ROUTE | 接続選択・フェイルオーバ・アフィニティ固定 | AI.Synapse | Confirmed | |
-| OWN-CONN-HEALTH | 接続単位のヘルス（サーキット状態を含む）と失敗時の処置方針 | AI.Synapse | Confirmed | MEAI は失敗を報告するのみ |
-| OWN-QUOTA | 呼び出し側（テナント・ユーザー）の予算クォータ | AI.Synapse | Confirmed | プロバイダ容量は OWN-PROVIDER-CAPACITY |
+| OWN-ROUTE | 接続選択・フェイルオーバ・アフィニティ固定 | AI.Synapse | Confirmed | 接縫ポート契約は AI（IVKAIRoutingPolicy） |
+| OWN-CONN-HEALTH | 接続単位のヘルス（サーキット状態を含む）と失敗時の処置方針 | AI.Synapse | Confirmed | MEAI は失敗を報告するのみ。状態機械プリミティブは Resilience を再利用 |
+| OWN-QUOTA | 呼び出し側（テナント・ユーザー）の予算クォータ | AI.Synapse | Confirmed | プロバイダ容量は OWN-PROVIDER-CAPACITY; 内部待機キュー禁止（Reject w/ RetryAfter or Downgrade） |
 | OWN-PROVIDER-CAPACITY | プロバイダ側の容量制限（RPM/TPM 等）の追跡と回避 | AI.Synapse | Confirmed | OWN-QUOTA から分離 |
 | OWN-CUMULATIVE-QUOTA | 累計クォータ（トークン／コスト）の追跡と上限判定 | AI.Synapse | Confirmed | コスト換算は OWN-COST に依存 |
 | OWN-COST | 価格版管理とコスト換算・集計 | AI.Synapse | Confirmed | |
-| OWN-CREDENTIAL-REF | 資格情報参照の解決とエンドポイント検証 | AI.Synapse | Confirmed | 秘密の保管は OWN-SECRET-STORE |
-| OWN-SECRET-STORE | 秘密情報の保管とローテーション | Host | Confirmed | Port: AI.Synapse; Ref: Synapse S4 |
+| OWN-CREDENTIAL-REF | 資格情報参照の解決とエンドポイント検証 | AI.Synapse | Confirmed | 解決ポート（IVKAICredentialResolver）は AI で共有し、ポリシーと既定解決を AI.Synapse が所有。秘密の保管は OWN-SECRET-STORE（Host） |
+| OWN-SECRET-STORE | 秘密情報の保管とローテーション | Host | Confirmed | Port: AI / AI.Synapse; Ref: Synapse S4 |
 
 ### Agents
 
@@ -86,7 +86,7 @@ AI 系 BuildingBlocks における **能力 (Capability) → 唯一の所有モ�
 | :--- | :--- | :--- | :--- | :--- |
 | OWN-AGENT-RUN | 単一エージェント実行 | AI.AgentFramework | Confirmed | 上限は OWN-AGENT-RUN-BUDGET |
 | OWN-AGENT-GROUP | マルチエージェント協調 | AI.AgentFramework | Confirmed | 上限は OWN-AGENT-GROUP-BUDGET |
-| OWN-AGENT-WORKFLOW | チェックポイント付き決定論的グラフ実行（エージェント用・プロセス内） | AI.AgentFramework | Provisional | VK.Blocks.Workflow（ライブラリ横断・AI 外）との境界は未確定 |
+| OWN-AGENT-WORKFLOW | チェックポイント付き決定論的グラフ実行（プロセス内エージェント用） | AI.AgentFramework | Confirmed | プロセス内（1 リクエスト／セッション周期内）のエージェント有向グラフ実行と軽量チェックポイント再開（HITL 等）。プロセス横断・永続 Outbox／Saga 補償は `VK.Blocks.Workflow` が所有し、AI.Cortex は独自ループを持たない |
 | OWN-AGENT-TOOL-POLICY | ツールホワイトリストと人間による承認（HITL） | AI.AgentFramework | Confirmed | |
 
 ### Ingress / Egress
@@ -94,19 +94,19 @@ AI 系 BuildingBlocks における **能力 (Capability) → 唯一の所有モ�
 | ID | Capability | Owner | Status | Notes |
 | :--- | :--- | :--- | :--- | :--- |
 | OWN-INGRESS-NORMALIZE | 外部信号（テキスト・音声・知覚・イベント）の正規化 | AI.Afferent | Confirmed | |
-| OWN-INPUT-GUARD | ユーザー生入力のガードレール（プロンプト組み立て前） | AI.Afferent | Confirmed | 検出器契約は AI で共有 |
+| OWN-INPUT-GUARD | ユーザー生入力のガードレール（プロンプト組み立て前） | AI.Afferent | Confirmed | 検出器契約は AI で共有；PII マスク既定は無効（明示的オプトイン） |
 | OWN-OUTBOUND-GUARD | 組み立て済み送信リクエスト（RAG・記憶・ツール結果含む）のガードレール | AI.MEAI | Confirmed | 全入力が揃う最後の単一地点であるため MEAI。検出器契約は AI で共有 |
 | OWN-EGRESS-GUARD | モデル出力のガードレール（モデレーション・漏洩防止） | AI.Efferent | Confirmed | |
 | OWN-EGRESS-STREAM | 出力ストリームの整形・チャンク化・割り込み | AI.Efferent | Confirmed | |
 | OWN-EXPRESSION | マルチモーダル表現（音声合成・韻律・ビゼーム） | AI.Efferent | Confirmed | |
-| OWN-DELIVERY-WATERMARK | 実配信位置の追跡と報告 | AI.Efferent | Confirmed | |
+| OWN-DELIVERY-WATERMARK | 実配信位置の追跡と報告 | AI.Efferent | Confirmed | EgressText ペーシング・チャンク配信位置追跡を所有 |
 | OWN-COMPLIANCE-MARK | AI 透かしと規制上の開示文 | AI.Efferent | Confirmed | |
 
 ### Limits & Budgets
 
 | ID | Capability | Owner | Status | Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| OWN-INPUT-SIZE | ユーザー入力の最大長制限 | AI.Afferent | Confirmed | |
+| OWN-INPUT-SIZE | ユーザー入力の最大長制限 | AI.Afferent | Confirmed | 文字数上限（プロトークン計算の事前防御）＋トークン予算超過検知 |
 | OWN-PROMPT-BUDGET | 組み立て済みプロンプトのコンテキストウィンドウ収容（裁断） | AI.Psyche | Confirmed | 知識候補側は OWN-KNOWLEDGE-BUDGET。旧: Weaving と Corpus の共同記述を分割 |
 | OWN-KNOWLEDGE-BUDGET | 知識候補のトークン予算フィルタ | AI.Corpus | Confirmed | OWN-PROMPT-BUDGET から分離 |
 | OWN-REQUEST-CAP | 単一モデルリクエストのハード上限（超過時は型付きエラー） | AI.MEAI | Confirmed | サイレント切詰め禁止 |
@@ -121,28 +121,30 @@ AI 系 BuildingBlocks における **能力 (Capability) → 唯一の所有モ�
 | OWN-PROMPT-ASSEMBLY | プロンプト組み立てとステージ実行 | AI.Psyche | Confirmed | Ref: MEAI §8 |
 | OWN-PROMPT-HISTORY | 今回のプロンプトに含める会話履歴の選定 | AI.Psyche | Confirmed | 履歴縮退の 3 行の境界: 本行=1 プロンプト単位 / OWN-RUN-CONTEXT-REDUCTION=1 エージェント実行内 / OWN-MEMORY-COMPRESSION=ターンをまたぐ永続圧縮 |
 | OWN-RUN-CONTEXT-REDUCTION | 単一エージェント実行中の肥大化した会話履歴の縮退 | AI.AgentFramework | Confirmed | MEAI の履歴縮退機構を再利用 |
-| OWN-HISTORY-MODEL | 会話履歴の型定義と読み書きポート（Echo） | AI.Psyche | Confirmed | |
-| OWN-HISTORY-PERSIST | 会話履歴の永続化実装 | Host | Confirmed | Port: AI.Psyche |
-| OWN-PERSONA-DIRECTIVE | ペルソナ・ディレクティブ・パターンの型定義と読み出しポート | AI.Psyche | Provisional | 解決・権限・既定値は OWN-CONTEXT-RESOLUTION（Host）。書き込み経路も Host |
+| OWN-HISTORY-MODEL | 会話履歴の型定義と読み書き・コンプライアンス物理削除ポート（Echo） | AI.Psyche | Confirmed | |
+| OWN-HISTORY-PERSIST | 会話履歴の永続化実装 | Host | Confirmed | Port: AI.Psyche; 標準テーブルの公式任意 EFCore プリセット実装を AI.Psyche.EFCore として提供（Host は自前実装または AI.Psyche.EFCore 登録を選択可能） |
+| OWN-PERSONA-DIRECTIVE | ペルソナ・ディレクティブ・パターンの型定義と読み書きポート | AI.Psyche | Confirmed | 解決・権限確認・既定値決定は OWN-CONTEXT-RESOLUTION（Host） |
+| OWN-SESSION-MODEL | 会話スレッドモデル（作成・ターン計数・Continuous 継続・Echo 分岐 Fork）と読み書きポート | AI.Psyche | Confirmed | 終了境界の跨モジュール調停は OWN-SESSION-LIFECYCLE（AI.Cortex） |
+| OWN-KEYWORD-KNOWLEDGE | ゼロベクトル DB 依存の軽量キーワード／ルール知識トリガーと読み出しポート | AI.Psyche | Confirmed | ベクトル検索・承認・版管理等の静的権威知識治理は OWN-STATIC-KNOWLEDGE（AI.Corpus） |
 
 ### Output Contract
 
 | ID | Capability | Owner | Status | Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| OWN-OUTPUT-CONTRACT | 出力契約の定義と版管理 | AI.Eidos | Confirmed | |
-| OWN-OUTPUT-NEGOTIATION | 出力表現方式の事前交渉とフォールバック | AI.Eidos | Confirmed | |
-| OWN-OUTPUT-PARSE | 出力の抽出・検証・修復・DTO バインド | AI.Eidos | Confirmed | |
+| OWN-OUTPUT-CONTRACT | 出力契約の定義と版管理 | AI.Eidos | Confirmed | Psyche 非依存の独立能力ブロック。永続化レジストリは Host |
+| OWN-OUTPUT-NEGOTIATION | 出力表現方式の事前交渉とフォールバック | AI.Eidos | Confirmed | OWN-CATALOG の三値能力を使用（接頭辞推測禁止・プロバイダ固有変換は AI.MEAI 所有） |
+| OWN-OUTPUT-PARSE | 出力の抽出・検証・修復・DTO バインド | AI.Eidos | Confirmed | ローカル決定的抽出・構文修復・検証・バインドのみ（暗黙的 LLM 再呼出・サーキット保持禁止） |
 
 ### Knowledge & Memory
 
 | ID | Capability | Owner | Status | Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| OWN-STATIC-KNOWLEDGE | 静的権威知識の取込・承認・版管理・注入 | AI.Corpus | Confirmed | |
+| OWN-STATIC-KNOWLEDGE | 静的権威知識の取込・承認・版管理・注入 | AI.Corpus | Confirmed | 静的権威知識の収集（メタデータ＋静的コーパス向けベクトル検索）・フィルタ・承認・版管理・注入追跡を所有（AI.Engram の動的記憶想起 OWN-RECALL と分離） |
 | OWN-EPISODE | 不変・追記専用のエピソードログ | AI.Engram | Confirmed | 不変性の唯一の例外は OWN-MEMORY-ERASURE |
 | OWN-DERIVED-MEMORY | 双時間軸の派生記憶 | AI.Engram | Confirmed | |
 | OWN-MEMORY-COMPRESSION | 派生記憶の L1→L2→L3 圧縮と保持 | AI.Engram | Confirmed | |
 | OWN-SESSION-SUMMARY | セッション要約の生成 | AI.Engram | Confirmed | |
-| OWN-RECALL | 動的記憶の想起と提示 | AI.Engram | Disputed | 検索実行は OWN-VECTOR-SEARCH に委譲。Corpus の「static + dynamic recall の結合」との境界要確認 |
+| OWN-RECALL | 動的記憶の想起と提示 | AI.Engram | Confirmed | 検索実行は OWN-VECTOR-SEARCH に委譲。動的エピソード・派生記憶の想起と認知減衰提示に限定（AI.Corpus の静的権威知識検索と境界確定済み） |
 | OWN-MEMORY-ERASURE | 記憶（エピソード・派生記憶）の法令準拠の物理削除（ベクトル索引へのカスケード含む） | AI.Engram | Confirmed | 履歴・監査ログを含む横断削除は OWN-CROSS-STORE-ERASURE |
 | OWN-AUDIT-PERSISTENCE | 監査ログの永続化 | Host | Confirmed | Port: 未確定（MEAI / Eidos が参照）; Ref: MEAI §1 |
 
@@ -164,7 +166,7 @@ AI 系 BuildingBlocks における **能力 (Capability) → 唯一の所有モ�
 
 | ID | Capability | Owner | Status | Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| OWN-TURN-ORCHESTRATION | 1 ターンのシナリオ合成と、ライブラリ横断のライフサイクル調整 | AI.Cortex | Confirmed | ドメインロジックは持たない; Ref: ADR-CTX-01 / ADR-CTX-02 |
+| OWN-TURN-ORCHESTRATION | 単一ターン（1 往復）の認知パイプライン合成と、ライブラリ横断のライフサイクル調整 | AI.Cortex | Confirmed | ドメインロジック・JSON 修復・多ステップエージェントループは持たない（多ステップ自律実行は AI.AgentFramework、永続ワークフローは VK.Blocks.Workflow）; Ref: ADR-CTX-01 / ADR-CTX-02 |
 | OWN-SESSION-LIFECYCLE | セッションの有効期限・終了時アクション | AI.Cortex | Confirmed | Ref: ADR-CTX-03 |
 | OWN-TURN-IDEMPOTENCY | ターン単位の保存冪等性 | AI.Cortex | Confirmed | 呼び出し単位は OWN-CALL-IDEMPOTENCY |
 | OWN-CORRELATION | TraceId・SessionId の相関伝播 | AI.Cortex | Confirmed | Ref: ADR-CTX-04 |
@@ -188,6 +190,10 @@ manifest の `## 5. Invariants` で使用する ID 接頭辞。L3 ルール接�
 | EID    | AI.Eidos          |
 | ENG    | AI.Engram         |
 | MEA    | AI.MEAI           |
+| MEG    | AI.MEAI.Google    |
+| MEL    | AI.MEAI.Ollama    |
+| MEO    | AI.MEAI.OpenAI    |
+| PSE    | AI.Psyche.EFCore  |
 | PSY    | AI.Psyche         |
 | SYN    | AI.Synapse        |
 
@@ -196,13 +202,11 @@ manifest の `## 5. Invariants` で使用する ID 接頭辞。L3 ルール接�
 ## 対象外・未登録モジュール
 
 - **対象外（保留）**: `AI.Somatic`、`AI.Adapt`、`AI.Praxis`。所有行は登録しない（旧 `OWN-TOOL-DECIDE` は削除）。方針確定後に行を追加する。`PRX` 接頭辞のみ既存 manifest 互換のため残す。
-- **未登録**: 既存 manifest が参照しているが本表の対象外または未作成のモジュール: `AI.Probe`、`Echo/Session`。所有範囲が確定次第、行を追加してください。
+- **未登録**: 既存 manifest が参照しているが本表の対象外または未作成のモジュール: `AI.Probe`。所有範囲が確定次第、行を追加してください。
 - **AI 外の共有ライブラリ**（所有行なし）: `Resilience`（リトライ・サーキット等の機構。ポリシー所有は Resilience Layering 参照）、`VK.Blocks.Workflow`（ライブラリ横断の長時間トランザクション。`OWN-AGENT-WORKFLOW` との境界は未確定）。
 
 ## 未解決事項
 
-1. `OWN-RECALL`（Engram）と Corpus の static + dynamic recall 結合の境界。
-2. `OWN-TOOL-LOOP` の MAF 側設定の最終確認。
-3. `OWN-AGENT-WORKFLOW` と `VK.Blocks.Workflow` の境界。
-4. `OWN-AUDIT-PERSISTENCE` の Port 定義モジュール。
-5. `AI.Cognitive` の manifest 作成（`OWN-INTENT-CLASSIFY`）。
+1. `OWN-AUDIT-PERSISTENCE` の Port 定義モジュール。
+2. `AI.Cognitive` の manifest 作成（`OWN-INTENT-CLASSIFY`）。
+3. `AI.MEAI.{OpenAI|Google|Ollama}` 薄サブパッケージの物理分割および `AI.Cortex` 残存 `LoopOrchestration` 撤去の実装適用。

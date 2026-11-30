@@ -202,7 +202,7 @@ internal sealed class DefaultSchemaEvolutionAnalyzer(IVKMaterializationValidator
         catch (System.Exception ex)
         {
             return VKResult.Failure<VKSchemaCompatibilityReport>(
-                VKError.Failure("Eidos.CompatibilityCheckFailed", $"Failed to parse schemas for compatibility analysis: {ex.Message}"));
+                VKAIEidosErrors.Schema.CompatibilityCheckFailed(ex.Message));
         }
     }
 
@@ -210,7 +210,25 @@ internal sealed class DefaultSchemaEvolutionAnalyzer(IVKMaterializationValidator
     {
         if (element.ValueKind == System.Text.Json.JsonValueKind.Object && element.TryGetProperty("type", out var typeProp))
         {
-            return typeProp.GetString() ?? "object";
+            if (typeProp.ValueKind == System.Text.Json.JsonValueKind.String)
+            {
+                return typeProp.GetString() ?? "object";
+            }
+
+            if (typeProp.ValueKind == System.Text.Json.JsonValueKind.Array)
+            {
+                foreach (var item in typeProp.EnumerateArray())
+                {
+                    if (item.ValueKind == System.Text.Json.JsonValueKind.String)
+                    {
+                        var val = item.GetString();
+                        if (!string.IsNullOrWhiteSpace(val) && !string.Equals(val, "null", System.StringComparison.OrdinalIgnoreCase))
+                        {
+                            return val;
+                        }
+                    }
+                }
+            }
         }
         return "object";
     }

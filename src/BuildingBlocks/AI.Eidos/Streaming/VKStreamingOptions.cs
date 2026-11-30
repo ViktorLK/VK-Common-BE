@@ -6,6 +6,7 @@ namespace VK.Blocks.AI.Eidos;
 /// Options for Eidos Streaming Feature slice.
 /// Governed by [BB.05] & [BB.07].
 /// </summary>
+[VKOptions]
 public sealed partial record VKStreamingOptions : IVKBlockOptions // [AP.01]
 {
     public bool EnableSpeculativeClosing { get; init; } = true;

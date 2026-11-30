@@ -216,4 +216,19 @@ public static class VKAIErrors
     /// Error returned when an atomic tool invocation is denied by the approval handler.
     /// </summary>
     public static readonly VKError ToolApprovalDenied = VKError.Forbidden("AI.Tools.ApprovalDenied", "The tool execution was denied by the approval handler.");
+
+    /// <summary>
+    /// Metadata key storing an optional advisory corrective prompt emitted when structured output validation fails.
+    /// </summary>
+    public const string AdvisoryCorrectivePromptMetadataKey = "AdvisoryCorrectivePrompt";
+
+    /// <summary>
+    /// Error returned when structured output is explicitly requested without a registered structured output provider.
+    /// </summary>
+    public static readonly VKError StructuredOutputNotConfigured = VKError.Failure("AI.StructuredOutput.NotConfigured", "Structured output was requested, but no structured output provider is registered.");
+
+    /// <summary>
+    /// Error returned when structured output processing is disabled by configuration.
+    /// </summary>
+    public static readonly VKError StructuredOutputDisabled = VKError.Failure("AI.StructuredOutput.Disabled", "Structured output processing is disabled by configuration.");
 }

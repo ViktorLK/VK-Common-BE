@@ -1,4 +1,3 @@
-using System;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 using VK.Blocks.Core;
@@ -18,42 +17,38 @@ internal sealed class DefaultContractNegotiator(
         VKGuard.NotNull(contract);
         VKGuard.NotNull(capabilities);
 
-        var mode = preferredMode ?? _options.DefaultPreferredMode;
         var isComplex = IsComplexSchema(contract.Schema);
 
-        // For complex schemas, prevent degraded PromptJson if native structured output is available
-        if (isComplex && _options.DisallowPromptJsonForComplexSchemas && mode == VKAIEidosExpressionMode.PromptJson)
+        VKAIEidosExpressionMode selectedMode = capabilities.StructuredOutputCapability switch
         {
-            if (capabilities.SupportsNativeStructuredOutput)
-            {
-                mode = VKAIEidosExpressionMode.StructuredOutput;
-            }
-        }
-
-        if (mode == VKAIEidosExpressionMode.StructuredOutput && capabilities.SupportsNativeStructuredOutput)
-        {
-            return new VKAIEidosNegotiationResult
-            {
-                SelectedMode = VKAIEidosExpressionMode.StructuredOutput,
-                Contract = contract
-            };
-        }
-
-        if (capabilities.SupportsNativeStructuredOutput && mode != VKAIEidosExpressionMode.PromptJson)
-        {
-            return new VKAIEidosNegotiationResult
-            {
-                SelectedMode = VKAIEidosExpressionMode.StructuredOutput,
-                Contract = contract
-            };
-        }
+            VKModelCapabilityState.Supported => ResolveSupportedMode(preferredMode, isComplex),
+            VKModelCapabilityState.Unsupported => VKAIEidosExpressionMode.PromptJson,
+            _ => preferredMode ?? (_options.PreferStructuredOutputWhenUnknown
+                ? VKAIEidosExpressionMode.StructuredOutput
+                : VKAIEidosExpressionMode.PromptJson)
+        };
 
         return new VKAIEidosNegotiationResult
         {
-            SelectedMode = VKAIEidosExpressionMode.PromptJson,
+            SelectedMode = selectedMode,
             Contract = contract,
-            SystemPromptInstruction = $"{NegotiationConstants.StrictJsonDirectivePrefix}{contract.Schema.RawJsonSchema}"
+            SystemPromptInstruction = selectedMode == VKAIEidosExpressionMode.PromptJson
+                ? $"{NegotiationConstants.StrictJsonDirectivePrefix}{contract.Schema.RawJsonSchema}"
+                : null
         };
+    }
+
+    private VKAIEidosExpressionMode ResolveSupportedMode(VKAIEidosExpressionMode? preferredMode, bool isComplex)
+    {
+        var mode = preferredMode ?? _options.DefaultPreferredMode;
+
+        // For complex schemas, prevent degraded PromptJson when native structured output is known to be supported.
+        if (isComplex && _options.DisallowPromptJsonForComplexSchemas && mode == VKAIEidosExpressionMode.PromptJson)
+        {
+            return VKAIEidosExpressionMode.StructuredOutput;
+        }
+
+        return mode;
     }
 
     private bool IsComplexSchema(VKAIEidosSchema schema)
@@ -86,8 +81,8 @@ internal sealed class DefaultContractNegotiator(
                 {
                     if (prop.Value.TryGetProperty("type", out var typeElem))
                     {
-                        var typeStr = typeElem.GetString();
-                        if (typeStr == "object" || typeStr == "array")
+                        var typeStr = typeElem.ValueKind == JsonValueKind.String ? typeElem.GetString() : null;
+                        if (typeStr is "object" or "array")
                         {
                             return true;
                         }

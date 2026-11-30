@@ -1,12 +1,12 @@
 using System;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using VK.Blocks.Core;
 
-namespace VK.Blocks.AI.Eidos.Common.Internal;
+namespace VK.Blocks.AI.Eidos;
 
 /// <summary>
-/// Reusable utility for extracting clean JSON candidate payloads from raw LLM output,
+/// Reusable utility for extracting and locally repairing clean JSON candidate payloads from raw LLM output,
 /// stripping reasoning chains (such as &lt;think&gt; tags) and isolating markdown code blocks.
 /// Thread-safe and hardened against catastrophic regex backtracking.
 /// </summary>
@@ -81,6 +81,42 @@ internal static class JsonBlockExtractor
     }
 
     /// <summary>
+    /// Performs deterministic, O(n) local syntax repair on extracted JSON payloads without invoking an LLM:
+    /// strips UTF-8 BOM, strips thinking/markdown fences, and removes trailing commas before '}' or ']' outside string literals.
+    /// </summary>
+    public static string RepairLocalJsonSyntax(string rawJson)
+    {
+        if (string.IsNullOrWhiteSpace(rawJson))
+        {
+            return string.Empty;
+        }
+
+        var trimmed = rawJson.TrimStart('\uFEFF').Trim();
+        var extracted = ExtractJsonBlock(trimmed);
+        if (string.IsNullOrWhiteSpace(extracted))
+        {
+            return string.Empty;
+        }
+
+        // Strip trailing markdown fence if ExtractJsonBlock fell back to raw text
+        if (extracted.StartsWith("```", StringComparison.Ordinal))
+        {
+            var firstNewLine = extracted.IndexOf('\n');
+            if (firstNewLine >= 0)
+            {
+                extracted = extracted[(firstNewLine + 1)..];
+            }
+            if (extracted.EndsWith("```", StringComparison.Ordinal))
+            {
+                extracted = extracted[..^3];
+            }
+            extracted = extracted.Trim();
+        }
+
+        return StripTrailingCommas(extracted);
+    }
+
+    /// <summary>
     /// Locates active JSON candidate for streaming parsers where the end bracket may or may not be closed.
     /// </summary>
     public static string LocateStreamingJsonCandidate(string sanitizedText)
@@ -130,6 +166,61 @@ internal static class JsonBlockExtractor
         {
             return false;
         }
+    }
+
+    private static string StripTrailingCommas(string input)
+    {
+        var sb = new StringBuilder(input.Length);
+        var inString = false;
+        var escaped = false;
+
+        for (int i = 0; i < input.Length; i++)
+        {
+            var c = input[i];
+
+            if (inString)
+            {
+                sb.Append(c);
+                if (escaped)
+                {
+                    escaped = false;
+                }
+                else if (c == '\\')
+                {
+                    escaped = true;
+                }
+                else if (c == '"')
+                {
+                    inString = false;
+                }
+                continue;
+            }
+
+            if (c == '"')
+            {
+                inString = true;
+                sb.Append(c);
+                continue;
+            }
+
+            if (c == ',')
+            {
+                int lookahead = i + 1;
+                while (lookahead < input.Length && char.IsWhiteSpace(input[lookahead]))
+                {
+                    lookahead++;
+                }
+
+                if (lookahead < input.Length && (input[lookahead] == '}' || input[lookahead] == ']'))
+                {
+                    continue;
+                }
+            }
+
+            sb.Append(c);
+        }
+
+        return sb.ToString();
     }
 
     private static string LocateOuterJsonCandidate(string text, bool requireClosed)

@@ -6,6 +6,7 @@ namespace VK.Blocks.AI.Eidos;
 /// <summary>
 /// Options for Eidos Negotiation Feature slice.
 /// </summary>
+[VKOptions]
 public sealed partial record VKNegotiationOptions : IVKBlockOptions
 {
     /// <summary>
@@ -13,6 +14,11 @@ public sealed partial record VKNegotiationOptions : IVKBlockOptions
     /// Defaults to StructuredOutput.
     /// </summary>
     public VKAIEidosExpressionMode DefaultPreferredMode { get; init; } = VKAIEidosExpressionMode.StructuredOutput;
+
+    /// <summary>
+    /// Gets whether to prefer <see cref="VKAIEidosExpressionMode.StructuredOutput"/> when catalog capability is <see cref="VKModelCapabilityState.Unknown"/> ([AIB-04]).
+    /// </summary>
+    public bool PreferStructuredOutputWhenUnknown { get; init; } = true;
 
     /// <summary>
     /// Custom capability overrides mapped by "provider:model" or "provider" keys.
@@ -33,4 +39,9 @@ public sealed partial record VKNegotiationOptions : IVKBlockOptions
     /// Whether to automatically synthesize and inject a minimal valid JSON example in PromptJson instructions.
     /// </summary>
     public bool InjectPromptFewShotExample { get; init; } = true;
+
+    /// <summary>
+    /// Maximum number of entries retained in bounded negotiation projection caches.
+    /// </summary>
+    public int MaxCacheEntries { get; init; } = 1024;
 }

@@ -1,5 +1,5 @@
 using System.Collections.Generic;
-using VK.Blocks.Core;
+using VK.Blocks.AI;
 
 namespace VK.Blocks.AI.Eidos;
 
@@ -8,7 +8,7 @@ namespace VK.Blocks.AI.Eidos;
 /// Complies with [AP.01] (sealed record).
 /// </summary>
 /// <typeparam name="T">The bound DTO model type.</typeparam>
-public sealed record VKMaterializationEnvelope<T> where T : class // [AP.01]
+public sealed record VKMaterializationEnvelope<T> : IVKStructuredModelEnvelope where T : class // [AP.01]
 {
     public T? Model { get; init; }
     public string? RawContent { get; init; }
@@ -16,4 +16,7 @@ public sealed record VKMaterializationEnvelope<T> where T : class // [AP.01]
     public string ContractVersion { get; init; } = "1.0";
     public IReadOnlyList<string> Issues { get; init; } = [];
     public VKMaterializationConfidenceMetadata? Confidence { get; init; }
+
+    /// <inheritdoc />
+    object? IVKStructuredModelEnvelope.RawModel => Model;
 }

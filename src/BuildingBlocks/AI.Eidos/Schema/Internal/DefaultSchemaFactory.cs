@@ -10,17 +10,15 @@ using System.Text.Json.Nodes;
 using System.Text.Json.Schema;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
-using VK.Blocks.AI.Eidos.Schema.Internal;
 using VK.Blocks.Core;
 
-namespace VK.Blocks.AI.Eidos.Common.Internal;
+namespace VK.Blocks.AI.Eidos.Schema.Internal;
 
 /// <summary>
-/// Default implementation of <see cref="IVKSchemaFactory"/> with high-performance reflection caching and JSON Schema header injection.
+/// Default implementation of <see cref="IVKSchemaFactory"/> with bounded caching and JSON Schema header injection.
 /// </summary>
 internal sealed class DefaultSchemaFactory : IVKSchemaFactory
 {
-    private static readonly NullabilityInfoContext NullabilityContext = new();
     private static readonly JsonSchemaExporterOptions DefaultExporterOptions = new()
     {
         TransformSchemaNode = (context, schema) =>
@@ -54,7 +52,9 @@ internal sealed class DefaultSchemaFactory : IVKSchemaFactory
             return schema;
         }
     };
+
     private readonly ConcurrentDictionary<string, VKAIEidosSchema> _schemaCache = new(StringComparer.Ordinal);
+    private readonly ConcurrentQueue<string> _schemaCacheOrder = new();
     private readonly VKSchemaOptions _options;
 
     public DefaultSchemaFactory(IOptions<VKSchemaOptions>? options = null)
@@ -105,6 +105,7 @@ internal sealed class DefaultSchemaFactory : IVKSchemaFactory
         {
             ApplyTemplateReplacements(rootObj, templateArgs);
         }
+
         var rawJson = node.ToJsonString();
         var fingerprint = ComputeFingerprint(node);
 
@@ -118,7 +119,7 @@ internal sealed class DefaultSchemaFactory : IVKSchemaFactory
 
         if (_options.EnableSchemaCache)
         {
-            _schemaCache[cacheKey] = result;
+            CacheSchema(cacheKey, result);
         }
 
         return result;
@@ -276,6 +277,23 @@ internal sealed class DefaultSchemaFactory : IVKSchemaFactory
         return SchemaFingerprint.Compute(node);
     }
 
+    private void CacheSchema(string cacheKey, VKAIEidosSchema schema)
+    {
+        var maxEntries = Math.Max(1, _options.MaxCachedSchemas);
+        if (_schemaCache.TryAdd(cacheKey, schema))
+        {
+            _schemaCacheOrder.Enqueue(cacheKey);
+            while (_schemaCache.Count > maxEntries && _schemaCacheOrder.TryDequeue(out var oldestKey))
+            {
+                _schemaCache.TryRemove(oldestKey, out _);
+            }
+        }
+        else
+        {
+            _schemaCache[cacheKey] = schema;
+        }
+    }
+
     private void InjectSchemaHeaders(JsonObject objNode, string schemaName)
     {
         if (!objNode.ContainsKey("$schema"))
@@ -400,6 +418,8 @@ internal sealed class DefaultSchemaFactory : IVKSchemaFactory
             obj["required"] = requiredArray;
         }
 
+        // Local instance prevents cross-thread shared mutable NullabilityInfoContext state (EID-08).
+        var nullabilityContext = new NullabilityInfoContext();
         var propertiesMap = targetType.GetProperties(BindingFlags.Public | BindingFlags.Instance);
         var jsonPropNames = new Dictionary<string, PropertyInfo>(StringComparer.OrdinalIgnoreCase);
 
@@ -430,7 +450,7 @@ internal sealed class DefaultSchemaFactory : IVKSchemaFactory
                                          pInfo.GetCustomAttribute<RequiredAttribute>() is not null;
 
                     var isNullableType = Nullable.GetUnderlyingType(pInfo.PropertyType) is not null ||
-                                         NullabilityContext.Create(pInfo).WriteState == NullabilityState.Nullable;
+                                         nullabilityContext.Create(pInfo).WriteState == NullabilityState.Nullable;
 
                     isRequired = hasRequiredAttr || !isNullableType;
                 }

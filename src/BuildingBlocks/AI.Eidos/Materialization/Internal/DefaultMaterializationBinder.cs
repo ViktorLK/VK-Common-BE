@@ -1,6 +1,5 @@
 using System;
 using System.Text.Json;
-using VK.Blocks.AI.Eidos.Common.Internal;
 using VK.Blocks.Core;
 
 namespace VK.Blocks.AI.Eidos.Materialization.Internal;
@@ -18,16 +17,15 @@ internal sealed class DefaultMaterializationBinder(IVKJsonSerializer jsonSeriali
     {
         VKGuard.NotNullOrWhiteSpace(rawJson);
 
-        if (toleranceMode != VKMaterializationToleranceMode.Strict)
+        if (!TryPreparePayload(rawJson, toleranceMode, out var preparedJson, out var modeError))
         {
-            // [CS.01] Result only, no throw in business flow
-            return VKResult.Failure<T>(VKAIEidosErrors.Binding.ToleranceModeNotSupported(toleranceMode));
+            return VKResult.Failure<T>(modeError);
         }
 
         try
         {
-            var cleanedJson = ExtractJsonBlock(rawJson);
-            var result = _jsonSerializer.Deserialize<T>(cleanedJson);
+            // [CS.06] Use injected IVKJsonSerializer instead of raw JsonSerializer
+            var result = _jsonSerializer.Deserialize<T>(preparedJson);
             if (result is null)
             {
                 return VKResult.Failure<T>(VKAIEidosErrors.Binding.NullResult);
@@ -46,17 +44,15 @@ internal sealed class DefaultMaterializationBinder(IVKJsonSerializer jsonSeriali
         VKGuard.NotNullOrWhiteSpace(rawJson);
         VKGuard.NotNull(targetType);
 
-        if (toleranceMode != VKMaterializationToleranceMode.Strict)
+        if (!TryPreparePayload(rawJson, toleranceMode, out var preparedJson, out var modeError))
         {
-            // [CS.01] Result only, no throw in business flow
-            return VKResult.Failure<object>(VKAIEidosErrors.Binding.ToleranceModeNotSupported(toleranceMode));
+            return VKResult.Failure<object>(modeError);
         }
 
         try
         {
-            var cleanedJson = ExtractJsonBlock(rawJson);
             // [CS.06] Use injected IVKJsonSerializer instead of raw JsonSerializer
-            var result = _jsonSerializer.Deserialize(cleanedJson, targetType);
+            var result = _jsonSerializer.Deserialize(preparedJson, targetType);
             if (result is null)
             {
                 return VKResult.Failure<object>(VKAIEidosErrors.Binding.NullResult);
@@ -68,5 +64,34 @@ internal sealed class DefaultMaterializationBinder(IVKJsonSerializer jsonSeriali
         {
             return VKResult.Failure<object>(VKAIEidosErrors.Binding.JsonError(ex.Message));
         }
+    }
+
+    private string PreparePayload(string rawJson, VKMaterializationToleranceMode toleranceMode) =>
+        toleranceMode == VKMaterializationToleranceMode.Lenient
+            ? JsonBlockExtractor.RepairLocalJsonSyntax(rawJson)
+            : ExtractJsonBlock(rawJson);
+
+    private bool TryPreparePayload(
+        string rawJson,
+        VKMaterializationToleranceMode toleranceMode,
+        out string preparedJson,
+        out VKError error)
+    {
+        if (!Enum.IsDefined(toleranceMode))
+        {
+            preparedJson = string.Empty;
+            error = VKAIEidosErrors.Binding.ToleranceModeNotSupported(toleranceMode);
+            return false;
+        }
+
+        preparedJson = PreparePayload(rawJson, toleranceMode);
+        if (string.IsNullOrWhiteSpace(preparedJson))
+        {
+            error = VKAIEidosErrors.Materialization.EmptyPayload;
+            return false;
+        }
+
+        error = default;
+        return true;
     }
 }

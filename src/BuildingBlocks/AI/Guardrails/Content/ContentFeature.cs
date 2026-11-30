@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using VK.Blocks.AI.Guardrails.Content.Internal;
 using VK.Blocks.Core;
 
@@ -14,7 +15,7 @@ internal sealed partial class ContentFeature
     // [SG Hook]
     static partial void RegisterFeatureCustom(IServiceCollection services, VKContentOptions options)
     {
-        Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton<IVKModerationEngine, NoOpVKModerationEngine>(services);
+        services.TryAddSingleton<IVKModerationEngine, NoOpModerationEngine>();
 
         Decorate<IVKChatEngine, GovernanceChatDecorator>(services);
     }

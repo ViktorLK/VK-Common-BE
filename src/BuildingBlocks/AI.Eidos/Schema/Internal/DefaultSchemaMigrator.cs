@@ -22,8 +22,6 @@ internal sealed class DefaultSchemaMigrator : IVKSchemaMigrator
         }
 
         return Task.FromResult(VKResult.Failure<string>(
-            VKError.Failure(
-                "Eidos.SchemaMigrationNotConfigured",
-                $"Schema migration from version '{sourceVersion}' to '{targetVersion}' is not configured or supported.")));
+            VKAIEidosErrors.Schema.MigrationNotConfigured(sourceVersion, targetVersion)));
     }
 }

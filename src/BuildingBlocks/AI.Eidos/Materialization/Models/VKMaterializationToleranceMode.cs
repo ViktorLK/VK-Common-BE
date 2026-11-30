@@ -1,7 +1,7 @@
 namespace VK.Blocks.AI.Eidos;
 
 /// <summary>
-/// Defines tolerance level for contract parsing and schema validation failures.
+/// Defines tolerance level for deterministic local contract parsing and binding.
 /// </summary>
 public enum VKMaterializationToleranceMode : byte
 {
@@ -11,12 +11,7 @@ public enum VKMaterializationToleranceMode : byte
     Strict = 0,
 
     /// <summary>
-    /// Lenient mode. Allows missing optional fields and applies default values with warnings.
+    /// Lenient mode. Applies deterministic local JSON syntax repair (fence/BOM stripping, trailing comma removal) before binding.
     /// </summary>
-    Lenient = 1,
-
-    /// <summary>
-    /// Partial mode. Accepts partially valid collections/arrays by discarding invalid elements.
-    /// </summary>
-    Partial = 2
+    Lenient = 1
 }

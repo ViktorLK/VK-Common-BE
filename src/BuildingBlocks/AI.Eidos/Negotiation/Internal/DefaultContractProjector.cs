@@ -1,39 +1,26 @@
 using System;
 using System.Collections.Concurrent;
-using System.Collections.Generic;
-using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Threading;
 using Microsoft.Extensions.Options;
-using VK.Blocks.AI;
-using VK.Blocks.AI.Psyche;
 using VK.Blocks.Core;
 
 namespace VK.Blocks.AI.Eidos.Negotiation.Internal;
 
+/// <summary>
+/// Projects response contracts strictly into provider-neutral schemas and prompt instructions ([EID-02]).
+/// Vendor-specific schema translations live exclusively in AI.MEAI.{OpenAI|Google|Ollama}.
+/// </summary>
 internal sealed class DefaultContractProjector(
-    IVKGuidGenerator guidGenerator,
     IOptions<VKNegotiationOptions>? options = null) : IVKContractProjector
 {
-    private readonly IVKGuidGenerator _guidGenerator = VKGuard.NotNull(guidGenerator);
+    private static readonly JsonSerializerOptions IndentedJsonOptions = new() { WriteIndented = true };
+
     private readonly VKNegotiationOptions _options = options?.Value ?? new VKNegotiationOptions();
-
-    private static readonly VKPatternId HeaderPatternId = VKPatternId.Parse("e1d05000-0000-0000-0000-000000000001");
-
-    private static readonly Lazy<VKPromptSegment> StaticHeaderFragment = new(() =>
-    {
-        return new VKPromptSegment
-        {
-            Content = NegotiationConstants.StrictJsonProtocolContent,
-            RelativeDepth = VKPromptRelativeDepth.AfterDirective,
-            DepthPriority = 950
-        };
-    }, LazyThreadSafetyMode.PublicationOnly);
-
-    private readonly ConcurrentDictionary<string, Lazy<VKPromptSegment>> _tailPatternCache = new();
-    private readonly ConcurrentDictionary<string, string> _promptInstructionCache = new();
-    private readonly ConcurrentDictionary<string, string> _projectedSchemaCache = new();
+    private readonly ConcurrentDictionary<string, string> _promptInstructionCache = new(StringComparer.Ordinal);
+    private readonly ConcurrentQueue<string> _promptInstructionOrder = new();
+    private readonly ConcurrentDictionary<string, string> _projectedSchemaCache = new(StringComparer.Ordinal);
+    private readonly ConcurrentQueue<string> _projectedSchemaOrder = new();
 
     public string ProjectToIntermediateRepresentation(
         VKAIEidosResponseContract contract,
@@ -56,41 +43,69 @@ internal sealed class DefaultContractProjector(
         VKGuard.NotNull(chatArgs);
         VKGuard.NotNull(contract);
 
-        var provider = chatArgs.Provider ?? VKAIModelIds.ResolveProvider(chatArgs.ModelId);
-
         return mode switch
         {
             VKAIEidosExpressionMode.StructuredOutput => chatArgs with
             {
-                ResponseSchema = GetOrBuildProjectedSchema(contract, provider)
+                ResponseSchema = GetOrBuildNeutralSchema(contract)
             },
             _ => chatArgs
         };
     }
 
-    public VKPromptSegment GetHeaderProtocolFragment() => StaticHeaderFragment.Value;
+    public string GetHeaderProtocolInstruction() => NegotiationConstants.StrictJsonProtocolContent;
 
-    public VKPromptSegment GetTailSchemaFragment(VKAIEidosResponseContract contract)
+    public string GetTailSchemaInstruction(VKAIEidosResponseContract contract)
     {
         VKGuard.NotNull(contract);
-        var cacheKey = $"{contract.ContractId}:{contract.Version}";
-
-        return _tailPatternCache.GetOrAdd(cacheKey, _ => new Lazy<VKPromptSegment>(() =>
-        {
-            var schemaDirective = GetOrBuildPromptInstruction(contract);
-            return new VKPromptSegment
-            {
-                Content = schemaDirective,
-                AbsoluteDepth = 0,
-                DepthPriority = 950
-            };
-        }, LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+        return GetOrBuildPromptInstruction(contract);
     }
 
     private string GetOrBuildPromptInstruction(VKAIEidosResponseContract contract)
     {
         var cacheKey = $"{contract.ContractId}:{contract.Version}";
-        return _promptInstructionCache.GetOrAdd(cacheKey, _ => BuildPromptInstruction(contract.Schema.RawJsonSchema));
+        if (_promptInstructionCache.TryGetValue(cacheKey, out var cached))
+        {
+            return cached;
+        }
+
+        var instruction = BuildPromptInstruction(contract.Schema.RawJsonSchema);
+        return SetBounded(_promptInstructionCache, _promptInstructionOrder, cacheKey, instruction);
+    }
+
+    private string GetOrBuildNeutralSchema(VKAIEidosResponseContract contract)
+    {
+        var cacheKey = $"{contract.ContractId}:{contract.Version}";
+        if (_projectedSchemaCache.TryGetValue(cacheKey, out var cached))
+        {
+            return cached;
+        }
+
+        var neutralSchema = CleanSchemaHeaders(contract.Schema.RawJsonSchema);
+        return SetBounded(_projectedSchemaCache, _projectedSchemaOrder, cacheKey, neutralSchema);
+    }
+
+    private string SetBounded(
+        ConcurrentDictionary<string, string> cache,
+        ConcurrentQueue<string> order,
+        string key,
+        string value)
+    {
+        var maxEntries = Math.Max(1, _options.MaxCacheEntries);
+        if (cache.TryAdd(key, value))
+        {
+            order.Enqueue(key);
+            while (cache.Count > maxEntries && order.TryDequeue(out var oldestKey))
+            {
+                cache.TryRemove(oldestKey, out _);
+            }
+        }
+        else
+        {
+            cache[key] = value;
+        }
+
+        return value;
     }
 
     private string BuildPromptInstruction(string rawJsonSchema)
@@ -121,7 +136,7 @@ internal sealed class DefaultContractProjector(
             if (node is JsonObject rootObj)
             {
                 var exampleObj = GenerateExampleFromSchemaNode(rootObj);
-                return exampleObj.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+                return exampleObj.ToJsonString(IndentedJsonOptions);
             }
         }
         catch (JsonException)
@@ -188,13 +203,7 @@ internal sealed class DefaultContractProjector(
         return arr;
     }
 
-    private string GetOrBuildProjectedSchema(VKAIEidosResponseContract contract, VKAIProviderType? provider)
-    {
-        var cacheKey = $"{contract.ContractId}:{contract.Version}:{provider?.ToString() ?? "Standard"}";
-        return _projectedSchemaCache.GetOrAdd(cacheKey, _ => ProjectSchemaForProvider(contract.Schema.RawJsonSchema, provider));
-    }
-
-    private static string ProjectSchemaForProvider(string rawJsonSchema, VKAIProviderType? provider)
+    private static string CleanSchemaHeaders(string rawJsonSchema)
     {
         if (string.IsNullOrWhiteSpace(rawJsonSchema))
         {
@@ -209,132 +218,13 @@ internal sealed class DefaultContractProjector(
                 return rawJsonSchema;
             }
 
-            switch (provider)
-            {
-                case VKAIProviderType.OpenAI:
-                case VKAIProviderType.AzureOpenAI:
-                    SanitizeJsonSchemaForOpenAi(root);
-                    return root.ToJsonString();
-
-                default:
-                    CleanSchemaHeaders(root);
-                    return root.ToJsonString();
-            }
+            root.Remove("$schema");
+            root.Remove("$id");
+            return root.ToJsonString();
         }
         catch (JsonException)
         {
             return rawJsonSchema;
-        }
-    }
-
-    private static void CleanSchemaHeaders(JsonObject obj)
-    {
-        obj.Remove("$schema");
-        obj.Remove("$id");
-    }
-
-    private static void SanitizeJsonSchemaForOpenAi(JsonObject obj)
-    {
-        // 1. Remove metadata forbidden by OpenAI Structured Outputs
-        obj.Remove("$schema");
-        obj.Remove("$id");
-        obj.Remove("default");
-
-        // 2. Objects must set additionalProperties: false and list all properties in required
-        if (obj.TryGetPropertyValue("properties", out var propsNode) && propsNode is JsonObject props)
-        {
-            obj["additionalProperties"] = false;
-
-            var existingRequired = new HashSet<string>(StringComparer.Ordinal);
-            if (obj.TryGetPropertyValue("required", out var reqNode) && reqNode is JsonArray reqArr)
-            {
-                foreach (var item in reqArr)
-                {
-                    if (item?.GetValue<string>() is string reqName)
-                    {
-                        existingRequired.Add(reqName);
-                    }
-                }
-            }
-
-            var newRequired = new JsonArray();
-            foreach (var (propName, propVal) in props)
-            {
-                newRequired.Add(propName);
-
-                if (propVal is JsonObject propObj)
-                {
-                    SanitizeJsonSchemaForOpenAi(propObj);
-
-                    // OpenAI strict mode requires all properties to be in 'required'.
-                    // Properties not originally required must have their type include 'null'.
-                    if (!existingRequired.Contains(propName))
-                    {
-                        EnsureNullableType(propObj);
-                    }
-                }
-            }
-
-            obj["required"] = newRequired;
-        }
-
-        // 3. Array items
-        if (obj.TryGetPropertyValue("items", out var itemsNode) && itemsNode is JsonObject itemsObj)
-        {
-            SanitizeJsonSchemaForOpenAi(itemsObj);
-        }
-
-        // 4. Definitions / defs
-        if (obj.TryGetPropertyValue("$defs", out var defsNode) && defsNode is JsonObject defs)
-        {
-            foreach (var (_, defVal) in defs)
-            {
-                if (defVal is JsonObject defObj)
-                {
-                    SanitizeJsonSchemaForOpenAi(defObj);
-                }
-            }
-        }
-
-        if (obj.TryGetPropertyValue("definitions", out var legacyDefsNode) && legacyDefsNode is JsonObject legacyDefs)
-        {
-            foreach (var (_, defVal) in legacyDefs)
-            {
-                if (defVal is JsonObject defObj)
-                {
-                    SanitizeJsonSchemaForOpenAi(defObj);
-                }
-            }
-        }
-    }
-
-    private static void EnsureNullableType(JsonObject propObj)
-    {
-        if (propObj.TryGetPropertyValue("type", out var typeNode))
-        {
-            if (typeNode is JsonValue val && val.TryGetValue<string>(out var typeStr))
-            {
-                if (!string.Equals(typeStr, "null", StringComparison.OrdinalIgnoreCase))
-                {
-                    propObj["type"] = new JsonArray { typeStr, "null" };
-                }
-            }
-            else if (typeNode is JsonArray arr)
-            {
-                var hasNull = arr.Any(x => string.Equals(x?.GetValue<string>(), "null", StringComparison.OrdinalIgnoreCase));
-                if (!hasNull)
-                {
-                    arr.Add("null");
-                }
-            }
-        }
-        else if (propObj.TryGetPropertyValue("anyOf", out var anyOfNode) && anyOfNode is JsonArray anyOfArr)
-        {
-            var hasNull = anyOfArr.Any(x => x is JsonObject o && o.TryGetPropertyValue("type", out var t) && string.Equals(t?.GetValue<string>(), "null", StringComparison.OrdinalIgnoreCase));
-            if (!hasNull)
-            {
-                anyOfArr.Add(new JsonObject { ["type"] = "null" });
-            }
         }
     }
 }

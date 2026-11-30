@@ -7,7 +7,7 @@ namespace VK.Blocks.AI.ImageGeneration.Internal;
 /// <summary>
 /// A no-op implementation of <see cref="IVKImageGenerationEngine"/> used when the feature is disabled.
 /// </summary>
-public sealed class NoOpVKImageGenerationEngine : IVKImageGenerationEngine
+internal sealed class NoOpImageGenerationEngine : IVKImageGenerationEngine
 {
     /// <inheritdoc />
     public Task<VKResult<VKImageGenerationResponse>> GenerateAsync(

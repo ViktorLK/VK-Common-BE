@@ -44,6 +44,7 @@ flowchart TD
 | **VectorStore** | `VectorStore`<br/>`VectorStore.Pgvector`<br/>`VectorStore.Qdrant`<br/>`VectorStore.Cosmos`<br/>`VectorStore.Sqlite` | [VectorStore/README.md](./VectorStore/README.md) | • [api-surface.md](./VectorStore/api-surface.md)<br/>• [extension-guide.md](./VectorStore/extension-guide.md)<br/>• [failure-modes.md](./VectorStore/failure-modes.md) | 🏛️ Accepted |
 | **VectorSearch** | `VectorSearch`<br/>`VectorSearch.Sqlite` | [VectorSearch/README.md](./VectorSearch/README.md) | • [api-surface.md](./VectorSearch/api-surface.md)<br/>• [extension-guide.md](./VectorSearch/extension-guide.md)<br/>• [failure-modes.md](./VectorSearch/failure-modes.md) | 🏛️ Accepted |
 | **VectorIngest** | `VectorIngest` | [VectorIngest/README.md](./VectorIngest/README.md) | • [api-surface.md](./VectorIngest/api-surface.md)<br/>• [extension-guide.md](./VectorIngest/extension-guide.md)<br/>• [failure-modes.md](./VectorIngest/failure-modes.md) | 🏛️ Accepted |
+| **AI** | `AI`<br/>`AI.Extensions`<br/>`AI.Agents` | [AI/README.md](./AI/README.md) | • RFC: [RFC-001](/docs/02-RFCs/AI/rfc-001-migration-to-meai-and-agent-framework.md)<br/>• ADR: [ADR-019](/docs/04-ArchitectureDecisionRecords/AI/adr-019-migration-from-semantic-kernel-to-meai-and-maf.md)〜[ADR-022](/docs/04-ArchitectureDecisionRecords/AI/adr-022-compile-time-aifunction-and-agent-workflows.md) | 🏛️ Accepted |
 
 ---
 

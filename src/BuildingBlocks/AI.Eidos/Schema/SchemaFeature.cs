@@ -1,7 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using VK.Blocks.AI.Eidos.Schema.Internal;
-using VK.Blocks.AI.Psyche;
 using VK.Blocks.Core;
 
 namespace VK.Blocks.AI.Eidos;
@@ -14,8 +13,18 @@ internal sealed partial class SchemaFeature
         services.TryAddSingleton<IVKSchemaResolver, DefaultSchemaResolver>();
         services.TryAddSingleton<IVKSchemaMigrator, DefaultSchemaMigrator>();
         services.TryAddSingleton<IVKSchemaEvolutionAnalyzer, DefaultSchemaEvolutionAnalyzer>();
+    }
 
-        // Register Before Stage in Psyche Pipeline
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IVKPsychePipelineStage, DefaultSchemaStage>());
+    static partial void ValidateFeatureCustom(VKSchemaOptions options, System.Collections.Generic.List<string> failures)
+    {
+        if (options.MaxCachedSchemas < 1)
+        {
+            failures.Add("MaxCachedSchemas must be at least 1.");
+        }
+
+        if (options.MaxRegisteredContracts < 1)
+        {
+            failures.Add("MaxRegisteredContracts must be at least 1.");
+        }
     }
 }

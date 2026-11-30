@@ -16,7 +16,7 @@ internal sealed partial class ImageGenerationFeature
     static partial void RegisterFeatureCustom(IServiceCollection services, VKImageGenerationOptions options)
     {
         _ = options;
-        services.TryAddSingleton<IVKImageGenerationEngine, NoOpVKImageGenerationEngine>();
+        services.TryAddSingleton<IVKImageGenerationEngine, NoOpImageGenerationEngine>();
     }
 
     // [SG Hook]
