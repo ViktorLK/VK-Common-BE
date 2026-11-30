@@ -70,7 +70,7 @@ internal sealed class DefaultTranscriptionEngine(
         }
         catch (Exception ex)
         {
-            return AIMEAIErrorMapper.MapToResult<string>(ex);
+            return AIMEAIErrorMapper.MapToResult<string>(ex, _serviceProvider.GetServices<IVKMEAIProviderAdapter>());
         }
     }
 
@@ -114,7 +114,7 @@ internal sealed class DefaultTranscriptionEngine(
         }
         catch (Exception ex)
         {
-            return AIMEAIErrorMapper.MapToResult<VKTranscriptionResult>(ex);
+            return AIMEAIErrorMapper.MapToResult<VKTranscriptionResult>(ex, _serviceProvider.GetServices<IVKMEAIProviderAdapter>());
         }
     }
 }

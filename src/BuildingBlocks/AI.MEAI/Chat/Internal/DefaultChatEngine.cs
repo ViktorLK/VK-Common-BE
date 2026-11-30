@@ -63,7 +63,7 @@ internal sealed class DefaultChatEngine(
         }
         catch (Exception ex)
         {
-            return AIMEAIErrorMapper.MapToResult<VKChatResponse>(ex);
+            return AIMEAIErrorMapper.MapToResult<VKChatResponse>(ex, _serviceProvider.GetServices<IVKMEAIProviderAdapter>());
         }
     }
 
@@ -93,7 +93,7 @@ internal sealed class DefaultChatEngine(
 
         if (caughtInitException is not null)
         {
-            yield return AIMEAIErrorMapper.MapToResult<VKChatStreamingResponse>(caughtInitException);
+            yield return AIMEAIErrorMapper.MapToResult<VKChatStreamingResponse>(caughtInitException, _serviceProvider.GetServices<IVKMEAIProviderAdapter>());
             yield break;
         }
 
@@ -126,7 +126,7 @@ internal sealed class DefaultChatEngine(
 
                 if (moveException is not null)
                 {
-                    yield return AIMEAIErrorMapper.MapToResult<VKChatStreamingResponse>(moveException);
+                    yield return AIMEAIErrorMapper.MapToResult<VKChatStreamingResponse>(moveException, _serviceProvider.GetServices<IVKMEAIProviderAdapter>());
                     yield break;
                 }
 
@@ -269,7 +269,7 @@ internal sealed class DefaultChatEngine(
         }
         catch (Exception ex)
         {
-            return AIMEAIErrorMapper.MapToResult<VKChatStructuredResponse<T>>(ex);
+            return AIMEAIErrorMapper.MapToResult<VKChatStructuredResponse<T>>(ex, _serviceProvider.GetServices<IVKMEAIProviderAdapter>());
         }
     }
 
@@ -279,5 +279,6 @@ internal sealed class DefaultChatEngine(
             _chatOptions?.Value,
             _extensionsOptions?.Value,
             _registeredTools,
-            _toolFilters);
+            _toolFilters,
+            _serviceProvider.GetServices<IVKMEAIProviderAdapter>());
 }

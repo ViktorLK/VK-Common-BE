@@ -112,7 +112,7 @@ internal sealed class DefaultSpeechEngine(
         }
         catch (Exception ex)
         {
-            return AIMEAIErrorMapper.MapToResult<VKSpeechResult>(ex);
+            return AIMEAIErrorMapper.MapToResult<VKSpeechResult>(ex, _serviceProvider.GetServices<IVKMEAIProviderAdapter>());
         }
     }
 
@@ -168,7 +168,7 @@ internal sealed class DefaultSpeechEngine(
 
         if (caughtInitException is not null)
         {
-            yield return AIMEAIErrorMapper.MapToResult<byte[]>(caughtInitException);
+            yield return AIMEAIErrorMapper.MapToResult<byte[]>(caughtInitException, _serviceProvider.GetServices<IVKMEAIProviderAdapter>());
             yield break;
         }
 
@@ -200,7 +200,7 @@ internal sealed class DefaultSpeechEngine(
 
                 if (moveException is not null)
                 {
-                    yield return AIMEAIErrorMapper.MapToResult<byte[]>(moveException);
+                    yield return AIMEAIErrorMapper.MapToResult<byte[]>(moveException, _serviceProvider.GetServices<IVKMEAIProviderAdapter>());
                     yield break;
                 }
 

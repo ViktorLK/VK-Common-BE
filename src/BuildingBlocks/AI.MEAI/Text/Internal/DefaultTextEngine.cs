@@ -63,7 +63,7 @@ internal sealed class DefaultTextEngine(
         }
         catch (Exception ex)
         {
-            return AIMEAIErrorMapper.MapToResult<VKTextResponse>(ex);
+            return AIMEAIErrorMapper.MapToResult<VKTextResponse>(ex, _serviceProvider.GetServices<IVKMEAIProviderAdapter>());
         }
     }
 
@@ -91,7 +91,7 @@ internal sealed class DefaultTextEngine(
 
         if (caughtInitException is not null)
         {
-            yield return AIMEAIErrorMapper.MapToResult<VKTextResponse>(caughtInitException);
+            yield return AIMEAIErrorMapper.MapToResult<VKTextResponse>(caughtInitException, _serviceProvider.GetServices<IVKMEAIProviderAdapter>());
             yield break;
         }
 
@@ -122,7 +122,7 @@ internal sealed class DefaultTextEngine(
 
                 if (moveException is not null)
                 {
-                    yield return AIMEAIErrorMapper.MapToResult<VKTextResponse>(moveException);
+                    yield return AIMEAIErrorMapper.MapToResult<VKTextResponse>(moveException, _serviceProvider.GetServices<IVKMEAIProviderAdapter>());
                     yield break;
                 }
 

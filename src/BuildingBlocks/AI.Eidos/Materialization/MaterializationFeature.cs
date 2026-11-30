@@ -1,7 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using VK.Blocks.AI.Eidos.Materialization.Internal;
-using VK.Blocks.AI.Psyche;
 using VK.Blocks.Core;
 
 namespace VK.Blocks.AI.Eidos;
@@ -15,8 +14,13 @@ internal sealed partial class MaterializationFeature // [AP.01]
         services.TryAddSingleton<IVKMaterializationBinder, DefaultMaterializationBinder>();
         services.TryAddSingleton<IVKMaterializationRepairService, DefaultMaterializationRepairService>();
         services.TryAddSingleton<IVKMaterializationRetryPolicy, DefaultMaterializationRetryPolicy>();
+    }
 
-        // Register Onion Middleware in Psyche Pipeline
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IVKPsycheMiddleware, DefaultMaterializationMiddleware>());
+    static partial void ValidateFeatureCustom(VKMaterializationOptions options, System.Collections.Generic.List<string> failures)
+    {
+        if (options.MaxRepairAttempts < 0)
+        {
+            failures.Add("MaxRepairAttempts cannot be negative.");
+        }
     }
 }

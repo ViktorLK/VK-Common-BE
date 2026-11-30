@@ -120,6 +120,19 @@ internal sealed class DefaultMaterializationValidator : IVKMaterializationValida
             return;
         }
 
+        if (discValElem.ValueKind != JsonValueKind.String)
+        {
+            structuredErrors.Add(new VKMaterializationValidationError
+            {
+                Category = VKMaterializationErrorCategory.TypeMismatch,
+                PropertyPath = discPropName,
+                Expected = "string",
+                Actual = discValElem.ValueKind.ToString(),
+                Message = $"Discriminator property '{discPropName}' kind '{discValElem.ValueKind}' must be 'string'."
+            });
+            return;
+        }
+
         var discVal = discValElem.GetString();
         JsonElement? matchingBranch = null;
 

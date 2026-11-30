@@ -1,7 +1,6 @@
 #pragma warning disable MEAI001
 
 using System;
-using System.ClientModel;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Net;
@@ -11,8 +10,6 @@ using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.AI;
-using Mscc.GenerativeAI.Types;
-using OllamaSharp.Models.Exceptions;
 using VK.Blocks.AI.MEAI.Common.Shared;
 using VK.Blocks.AI.MEAI.Governance.Internal;
 using VK.Blocks.Core;
@@ -32,6 +29,11 @@ internal sealed class AIFailoverChatClient : FailoverChatClient
     private const string TurnIdProperty = "vk.turnId";
     private const string ScopeKeyProperty = "ScopeKey";
     private const string CorrelationTagsProperty = "CorrelationTags";
+    private const string EstimatedTokensProperty = "vk.estimatedTokens";
+    private const string EstimatedContextTokensProperty = "EstimatedContextTokens";
+    private const string QuotaExceededErrorCode = "AISynapse.QuotaExceeded";
+    private const string RateLimitExceededErrorCode = "AISynapse.RateLimitExceeded";
+    private const string CapabilityMismatchErrorCode = "AISynapse.CapabilityMismatchOnDowngrade";
     private const string DefaultProfileName = "default";
 
     private readonly IChatClient _fallbackClient;
@@ -40,6 +42,8 @@ internal sealed class AIFailoverChatClient : FailoverChatClient
     private readonly IVKGuidGenerator _guidGenerator;
     private readonly TimeProvider _timeProvider;
     private readonly Func<VKAIRouteCandidate, IChatClient?>? _candidateClientResolver;
+    private readonly Func<VKAIRouteCandidate, VKAIScopeKey?, CancellationToken, ValueTask<IChatClient?>>? _asyncCandidateClientResolver;
+    private readonly IEnumerable<IVKMEAIProviderAdapter>? _providerAdapters;
     private readonly int _maxTotalAttempts;
     private readonly Action? _onDispose;
     private readonly ConditionalWeakTable<RoutingContext, RequestRoutingState> _requestStates = new();
@@ -52,7 +56,9 @@ internal sealed class AIFailoverChatClient : FailoverChatClient
         TimeProvider? timeProvider = null,
         Func<VKAIRouteCandidate, IChatClient?>? candidateClientResolver = null,
         int maxTotalAttempts = 4,
-        Action? onDispose = null)
+        Action? onDispose = null,
+        IEnumerable<IVKMEAIProviderAdapter>? providerAdapters = null,
+        Func<VKAIRouteCandidate, VKAIScopeKey?, CancellationToken, ValueTask<IChatClient?>>? asyncCandidateClientResolver = null)
     {
         _fallbackClient = VKGuard.NotNull(fallbackClient);
         _routingPolicy = VKGuard.NotNull(routingPolicy);
@@ -60,6 +66,8 @@ internal sealed class AIFailoverChatClient : FailoverChatClient
         _guidGenerator = VKGuard.NotNull(guidGenerator);
         _timeProvider = timeProvider ?? TimeProvider.System;
         _candidateClientResolver = candidateClientResolver;
+        _asyncCandidateClientResolver = asyncCandidateClientResolver;
+        _providerAdapters = providerAdapters;
         _maxTotalAttempts = Math.Max(1, maxTotalAttempts);
         _onDispose = onDispose;
     }
@@ -91,7 +99,7 @@ internal sealed class AIFailoverChatClient : FailoverChatClient
 
         try
         {
-            return BindSelection(state, next);
+            return await BindSelectionAsync(state, next, cancellationToken).ConfigureAwait(false);
         }
         catch
         {
@@ -166,7 +174,7 @@ internal sealed class AIFailoverChatClient : FailoverChatClient
 
         Exception exception = attempt.Exception;
         (VKAIFailureKind failureKind, int? httpStatusCode, TimeSpan? retryAfter, VKAIFailureDisposition disposition) =
-            ClassifyFailure(exception, telemetry, attempt.OutputCommitted, cancellationToken, _timeProvider);
+            ClassifyFailure(exception, telemetry, attempt.OutputCommitted, cancellationToken, _timeProvider, _providerAdapters);
 
         VKAIInvocationOutcome failureOutcome = new()
         {
@@ -287,6 +295,13 @@ internal sealed class AIFailoverChatClient : FailoverChatClient
 
         if (selectionResult.IsFailure)
         {
+            VKError error = selectionResult.FirstError;
+            if (ShouldRejectWithoutFallback(error))
+            {
+                CleanupState(context, state);
+                throw new AISecurityException(error, 1.0f);
+            }
+
             state.IsDirectFallback = true;
             state.CurrentAttemptNo = 1;
             string fallbackConnectionId = context.ChatOptions?.ModelId ?? DefaultProfileName;
@@ -296,7 +311,7 @@ internal sealed class AIFailoverChatClient : FailoverChatClient
         VKAIRouteSelection selection = selectionResult.Value;
         try
         {
-            return BindSelection(state, selection);
+            return await BindSelectionAsync(state, selection, cancellationToken).ConfigureAwait(false);
         }
         catch
         {
@@ -306,14 +321,21 @@ internal sealed class AIFailoverChatClient : FailoverChatClient
         }
     }
 
-    private AttemptScopedChatClient BindSelection(RequestRoutingState state, VKAIRouteSelection selection)
+    private async ValueTask<AttemptScopedChatClient> BindSelectionAsync(
+        RequestRoutingState state,
+        VKAIRouteSelection selection,
+        CancellationToken cancellationToken)
     {
         state.CurrentSelection = selection;
         state.IsDirectFallback = false;
         state.CurrentAttemptNo = selection.AttemptNo;
         state.ExcludedConnectionIds.Add(selection.Candidate.ConnectionId);
 
-        IChatClient targetClient = _candidateClientResolver?.Invoke(selection.Candidate) ?? _fallbackClient;
+        IChatClient? resolved = _asyncCandidateClientResolver is not null
+            ? await _asyncCandidateClientResolver(selection.Candidate, state.ScopeKey, cancellationToken).ConfigureAwait(false)
+            : _candidateClientResolver?.Invoke(selection.Candidate);
+
+        IChatClient targetClient = resolved ?? _fallbackClient;
         string? candidateModelId = ResolveCandidateModelId(selection.Candidate);
         return CreateAttemptClient(targetClient, state, selection.Candidate.ConnectionId, candidateModelId);
     }
@@ -327,7 +349,7 @@ internal sealed class AIFailoverChatClient : FailoverChatClient
         VKResilienceContext attemptContext = state.SharedResilienceContext.WithConnectionId(connectionId);
         attemptContext.RetryAfter = null;
         attemptContext.FirstChunkCommitted = false;
-        return new AttemptScopedChatClient(targetClient, attemptContext, candidateModelId, _timeProvider);
+        return new AttemptScopedChatClient(targetClient, attemptContext, candidateModelId, _timeProvider, _providerAdapters);
     }
 
     private void CleanupState(RoutingContext context, RequestRoutingState state)
@@ -362,6 +384,7 @@ internal sealed class AIFailoverChatClient : FailoverChatClient
         string? turnId = null;
         VKAIScopeKey? scopeKey = null;
         VKAICorrelationTags? correlationTags = null;
+        int? estimatedContextTokens = null;
 
         if (options?.AdditionalProperties is not null)
         {
@@ -390,6 +413,18 @@ internal sealed class AIFailoverChatClient : FailoverChatClient
             {
                 correlationTags = tags;
             }
+
+            if (TryGetNonNegativeInt(options.AdditionalProperties, EstimatedTokensProperty, out int parsedTokens) ||
+                TryGetNonNegativeInt(options.AdditionalProperties, EstimatedContextTokensProperty, out parsedTokens))
+            {
+                estimatedContextTokens = parsedTokens;
+            }
+        }
+
+        if (options?.MaxOutputTokens is > 0 and int maxOutputTokens)
+        {
+            long totalEstimated = (long)(estimatedContextTokens ?? 0) + maxOutputTokens;
+            estimatedContextTokens = totalEstimated > int.MaxValue ? int.MaxValue : (int)totalEstimated;
         }
 
         string? affinityKey = explicitAffinity
@@ -402,12 +437,45 @@ internal sealed class AIFailoverChatClient : FailoverChatClient
             Profile = !string.IsNullOrWhiteSpace(options?.ModelId) ? options.ModelId : DefaultProfileName,
             RequiresTools = options?.Tools is { Count: > 0 },
             RequiresStructuredOutput = options?.ResponseFormat is ChatResponseFormatJson,
+            EstimatedContextTokens = estimatedContextTokens,
             AffinityKey = affinityKey,
             ScopeKey = scopeKey,
             CorrelationTags = correlationTags
         };
 
         return (request, scopeKey);
+    }
+
+    // [AP.06] Never silently bypass quota, rate-limit, capability-mismatch, or security rejections.
+    private static bool ShouldRejectWithoutFallback(VKError error)
+        => error.Type is VKErrorType.TooManyRequests
+               or VKErrorType.Unauthorized
+               or VKErrorType.Forbidden
+               or VKErrorType.Validation
+           || string.Equals(error.Code, QuotaExceededErrorCode, StringComparison.Ordinal)
+           || string.Equals(error.Code, RateLimitExceededErrorCode, StringComparison.Ordinal)
+           || string.Equals(error.Code, CapabilityMismatchErrorCode, StringComparison.Ordinal);
+
+    private static bool TryGetNonNegativeInt(
+        AdditionalPropertiesDictionary properties,
+        string key,
+        out int value)
+    {
+        if (properties.TryGetValue(key, out object? raw) && raw is not null)
+        {
+            switch (raw)
+            {
+                case int i when i >= 0:
+                    value = i;
+                    return true;
+                case long l when l >= 0:
+                    value = l > int.MaxValue ? int.MaxValue : (int)l;
+                    return true;
+            }
+        }
+
+        value = 0;
+        return false;
     }
 
     private static (int? CachedTokens, int? ReasoningTokens) ExtractTokenDetails(UsageDetails? usage)
@@ -451,10 +519,11 @@ internal sealed class AIFailoverChatClient : FailoverChatClient
         AttemptScopedChatClient.AttemptTelemetry? telemetry,
         bool outputCommitted,
         CancellationToken callerToken,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        IEnumerable<IVKMEAIProviderAdapter>? providerAdapters)
     {
-        int? httpStatusCode = telemetry?.HttpStatusCode ?? ExtractHttpStatusCode(ex);
-        TimeSpan? retryAfter = telemetry?.RetryAfter ?? AIMEAIRetryAfterHelper.Extract(ex, timeProvider);
+        int? httpStatusCode = telemetry?.HttpStatusCode ?? ExtractHttpStatusCode(ex, providerAdapters);
+        TimeSpan? retryAfter = telemetry?.RetryAfter ?? AIMEAIRetryAfterHelper.Extract(ex, timeProvider, providerAdapters);
         VKAIFailureDisposition disposition = telemetry?.FailureDisposition ?? VKAIFailureDisposition.None;
 
         if (ex is OperationCanceledException && callerToken.IsCancellationRequested)
@@ -467,7 +536,11 @@ internal sealed class AIFailoverChatClient : FailoverChatClient
             return (VKAIFailureKind.StreamInterrupted, httpStatusCode, retryAfter, VKAIFailureDisposition.OutcomeUnknown);
         }
 
-        if (ex is TimeoutException or GeminiApiTimeoutException || (ex is OperationCanceledException && !callerToken.IsCancellationRequested))
+        VKError? adapterError = TryMapViaAdapters(ex, timeProvider, providerAdapters);
+
+        if (ex is TimeoutException ||
+            (ex is OperationCanceledException && !callerToken.IsCancellationRequested) ||
+            (adapterError is not null && string.Equals(adapterError.Code, VKAIErrors.Timeout.Code, StringComparison.Ordinal)))
         {
             return (VKAIFailureKind.Timeout, httpStatusCode, retryAfter, VKAIFailureDisposition.OutcomeUnknown);
         }
@@ -508,9 +581,22 @@ internal sealed class AIFailoverChatClient : FailoverChatClient
             return (byStatus, httpStatusCode, retryAfter, disposition);
         }
 
-        if (ex is OllamaException)
+        if (adapterError is not null)
         {
-            return (VKAIFailureKind.BadRequest, (int)HttpStatusCode.BadRequest, retryAfter, VKAIFailureDisposition.TerminalRejected);
+            if (adapterError.Type == VKErrorType.Validation)
+            {
+                return (VKAIFailureKind.BadRequest, (int)HttpStatusCode.BadRequest, retryAfter, VKAIFailureDisposition.TerminalRejected);
+            }
+
+            if (adapterError.Type == VKErrorType.Unauthorized)
+            {
+                return (VKAIFailureKind.AuthFailed, (int)HttpStatusCode.Unauthorized, retryAfter, VKAIFailureDisposition.RequestNotAccepted);
+            }
+
+            if (adapterError.Type == VKErrorType.TooManyRequests)
+            {
+                return (VKAIFailureKind.RateLimited, (int)HttpStatusCode.TooManyRequests, retryAfter, VKAIFailureDisposition.RequestNotAccepted);
+            }
         }
 
         if (ex is HttpRequestException httpEx)
@@ -533,14 +619,48 @@ internal sealed class AIFailoverChatClient : FailoverChatClient
         return (VKAIFailureKind.ServerError, null, retryAfter, disposition);
     }
 
-    private static int? ExtractHttpStatusCode(Exception ex) => ex switch
+    private static VKError? TryMapViaAdapters(
+        Exception ex,
+        TimeProvider timeProvider,
+        IEnumerable<IVKMEAIProviderAdapter>? providerAdapters)
     {
-        ClientResultException clientEx when clientEx.Status > 0 => clientEx.Status,
-        GeminiApiTimeoutException geminiTimeoutEx when geminiTimeoutEx.Response is not null => (int)geminiTimeoutEx.Response.StatusCode,
-        GeminiApiException geminiEx when geminiEx.Response is not null => (int)geminiEx.Response.StatusCode,
-        HttpRequestException httpEx when httpEx.StatusCode.HasValue => (int)httpEx.StatusCode.Value,
-        _ => null
-    };
+        if (providerAdapters is null)
+        {
+            return null;
+        }
+
+        foreach (IVKMEAIProviderAdapter adapter in providerAdapters)
+        {
+            VKError? mapped = adapter.TryMapException(ex, timeProvider);
+            if (mapped is not null)
+            {
+                return mapped;
+            }
+        }
+
+        return null;
+    }
+
+    private static int? ExtractHttpStatusCode(
+        Exception ex,
+        IEnumerable<IVKMEAIProviderAdapter>? providerAdapters)
+    {
+        if (providerAdapters is not null)
+        {
+            foreach (IVKMEAIProviderAdapter adapter in providerAdapters)
+            {
+                int? statusCode = adapter.TryExtractHttpStatusCode(ex);
+                if (statusCode is > 0)
+                {
+                    return statusCode.Value;
+                }
+            }
+        }
+
+        return ex is HttpRequestException httpEx && httpEx.StatusCode.HasValue
+            ? (int)httpEx.StatusCode.Value
+            : null;
+    }
 
     private sealed class RequestRoutingState
     {

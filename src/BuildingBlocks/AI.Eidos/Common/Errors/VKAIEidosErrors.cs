@@ -21,7 +21,7 @@ public static class VKAIEidosErrors
 
         public static VKError ToleranceModeNotSupported(VKMaterializationToleranceMode mode) => VKError.Validation(
             "AI.Eidos.Binding.ToleranceModeNotSupported",
-            $"ToleranceMode '{mode}' is not supported yet. Only Strict mode is currently implemented.");
+            $"ToleranceMode '{mode}' is not supported.");
     }
 
     public static class Schema
@@ -33,16 +33,32 @@ public static class VKAIEidosErrors
         public static readonly VKError SchemaNotFound = VKError.NotFound(
             "AI.Eidos.Schema.NotFound",
             "Specified Eidos schema contract could not be resolved.");
+
+        public static VKError ContractNotFound(string contractName) => VKError.NotFound(
+            "AI.Eidos.Schema.ContractNotFound",
+            $"Contract '{contractName}' was not found.");
+
+        public static VKError MigrationNotConfigured(string sourceVersion, string targetVersion) => VKError.Failure(
+            "AI.Eidos.Schema.MigrationNotConfigured",
+            $"Schema migration from version '{sourceVersion}' to '{targetVersion}' is not configured or supported.");
+
+        public static VKError CompatibilityCheckFailed(string details) => VKError.Failure(
+            "AI.Eidos.Schema.CompatibilityCheckFailed",
+            $"Failed to parse schemas for compatibility analysis: {details}");
     }
 
     public static class Materialization
     {
+        public static readonly VKError EmptyPayload = VKError.Validation(
+            "AI.Eidos.Materialization.EmptyPayload",
+            "No JSON payload could be extracted from the model response.");
+
+        public static VKError ValidationFailed(string details) => VKError.Validation(
+            "AI.Eidos.Materialization.ValidationFailed",
+            $"Response failed contract schema validation: {details}");
+
         public static readonly VKError RepairFailed = VKError.Failure(
             "AI.Eidos.Materialization.RepairFailed",
             "Self-healing repair exhausted all retry attempts without producing a compliant payload.");
-
-        public static readonly VKError CircuitBreakerOpen = VKError.Failure(
-            "AI.Eidos.Materialization.CircuitBreakerOpen",
-            "Materialization circuit breaker tripped due to consecutive schema violations.");
     }
 }

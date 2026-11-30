@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using VK.Blocks.AI.Eidos.Common.Internal;
 using VK.Blocks.Core;
 
 namespace VK.Blocks.AI.Eidos.Streaming.Internal;

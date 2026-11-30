@@ -1,12 +1,7 @@
-using System;
-using VK.Blocks.AI;
-using VK.Blocks.AI.Psyche;
-using VK.Blocks.Core;
-
 namespace VK.Blocks.AI.Eidos;
 
 /// <summary>
-/// Projects a neutral response contract into mode-specific provider representations (JSON schema or System Prompt).
+/// Projects a neutral response contract into provider-agnostic mode representations (neutral JSON schema or System Prompt instruction).
 /// </summary>
 public interface IVKContractProjector
 {
@@ -19,8 +14,8 @@ public interface IVKContractProjector
         VKAIEidosResponseContract contract,
         VKAIEidosExpressionMode mode);
 
-    VKPromptSegment GetHeaderProtocolFragment();
+    string GetHeaderProtocolInstruction();
 
-    VKPromptSegment GetTailSchemaFragment(
+    string GetTailSchemaInstruction(
         VKAIEidosResponseContract contract);
 }

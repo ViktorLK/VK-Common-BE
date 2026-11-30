@@ -9,19 +9,19 @@ Owns zero-SDK AI execution and agent ports, cross-module governance and context 
 - **Delegates**: OWN-MODEL-CALL → AI.MEAI, OWN-PROVIDER-TRANSLATION → AI.MEAI, OWN-TOOL-LOOP → AI.MEAI, OWN-TOOL-FILTER → AI.MEAI, OWN-AGENT-RUN → AI.AgentFramework, OWN-AGENT-GROUP → AI.AgentFramework, OWN-AGENT-WORKFLOW → AI.AgentFramework, OWN-ROUTE → AI.Synapse, OWN-CONN-HEALTH → AI.Synapse, OWN-QUOTA → AI.Synapse, OWN-COST → AI.Synapse, OWN-CREDENTIAL-REF → AI.Synapse
 
 ## 2. Boundaries
-- **Seam Criterion**: A contract belongs here ONLY if it abstracts a heavy external AI/Agent SDK or serves as a cross-module seam between non-referencing peers (`AI.MEAI` ↔ `AI.Synapse` routing/observation/credential-ref seams, `AI.Cortex` ↔ `AI.AgentFramework` context-provider seam, shared guardrail detector contracts).
-- **Non-goals**: Concrete model invocation, HTTP transport/client configuration, rate limiting, token budgeting, cost calculation/pricing (legacy `Tokenics` rate/budget/cost contracts are retired in favor of `AI.Synapse`), prompt assembly (`AI.Psyche`), and durable persistence (`Host`).
+- **Seam Criterion**: A contract belongs here ONLY if it abstracts a heavy external AI/Agent SDK or serves as a cross-module seam between non-referencing peers (routing/observation/credential-ref, agent context-provider, structured output, and shared guardrail detector seams).
+- **Non-goals**: Concrete model invocation, HTTP transport/client configuration, rate limiting, token budgeting, cost calculation/pricing (legacy `Tokenics` rate/budget/cost contracts are retired in favor of `AI.Synapse`), prompt assembly (`AI.Psyche`), structured output contract resolution/validation algorithms (`AI.Eidos`), and durable persistence (`Host`).
 
 ## 3. Public Surface
 - Provider-agnostic execution ports and multimodal models for chat, text, embeddings, audio, and image generation.
 - Autonomous agent, multi-agent group, in-process workflow, transient thread store, and context-provider ports.
-- Cross-module governance seams (routing policy, invocation observer, capacity lease, credential reference resolver) and guardrail detector contracts.
+- Cross-module governance seams (routing policy, invocation observer, capacity lease, credential reference resolver), two-phase structured output seam (with model envelope and natural-language projection), and guardrail detector contracts.
 - Atomic tool, filter, approval, and shared tool-pipeline contracts, plus token-counting/tokenizer contracts.
-- Centralized AI error/usage vocabularies (including `RetryAfterMs` and `FailureDisposition` metadata keys) and static model catalog contracts.
+- Centralized AI error/usage vocabularies (including `RetryAfterMs`, `FailureDisposition`, and `AdvisoryCorrectivePrompt` metadata keys) and static model catalog contracts.
 
 ## 4. Defaults & Overrides
-- Ships zero-dependency `NoOp` and bounded in-memory fallbacks (`Fallback` tier) for standalone testing and disabled slices.
-- Downstream adapter and policy modules (`AI.MEAI`, `AI.Synapse`, `AI.AgentFramework`) deterministically replace `Fallback` registrations at the `Provided` tier.
+- Ships zero-dependency `NoOp`, bounded in-memory, and fail-closed unconfigured fallbacks (`Fallback` tier) for standalone testing and disabled or unregistered capabilities.
+- Downstream adapter and policy modules (`AI.MEAI`, `AI.Synapse`, `AI.AgentFramework`, `AI.Eidos`) deterministically replace `Fallback` registrations at the `Provided` tier.
 
 ## 5. Invariants
 - **AIB-01** MUST remain 100% free of third-party AI SDKs, HTTP transport types (`HttpClient` names/handlers), and persistence packages.

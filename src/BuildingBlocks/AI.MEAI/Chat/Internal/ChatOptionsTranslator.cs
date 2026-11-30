@@ -14,14 +14,17 @@ namespace VK.Blocks.AI.MEAI.Chat.Internal;
 /// </summary>
 internal static class ChatOptionsTranslator
 {
+    private const int MaxSchemaCacheEntries = 1024;
     private static readonly ConcurrentDictionary<string, JsonElement> SchemaCache = new(StringComparer.Ordinal);
+    private static readonly ConcurrentQueue<string> SchemaCacheOrder = new();
 
     public static ChatOptions? Translate(
         VKChatArgs? args,
         VKChatOptions? defaultChat,
         VKAIMEAIOptions? extensionsOptions,
         IEnumerable<IVKAtomicTool> registeredTools,
-        IEnumerable<IVKAtomicToolFilter> toolFilters)
+        IEnumerable<IVKAtomicToolFilter> toolFilters,
+        IEnumerable<IVKMEAIProviderAdapter>? providerAdapters = null)
     {
         if (args is null && defaultChat is null)
         {
@@ -95,11 +98,8 @@ internal static class ChatOptionsTranslator
 
         if (!string.IsNullOrWhiteSpace(args?.ResponseSchema))
         {
-            var cachedSchema = SchemaCache.GetOrAdd(args.ResponseSchema, static schemaText =>
-            {
-                using var doc = JsonDocument.Parse(schemaText);
-                return doc.RootElement.Clone();
-            });
+            var effectiveProvider = ResolveEffectiveProvider(provider, rawModelId, extensionsOptions);
+            var cachedSchema = GetOrTranslateSchema(args.ResponseSchema, effectiveProvider, providerAdapters);
             options.ResponseFormat = ChatResponseFormat.ForJsonSchema(cachedSchema);
         }
 
@@ -135,5 +135,57 @@ internal static class ChatOptionsTranslator
 
         var providerSettings = VKAIMEAIBlock.ResolveProviderOptions(extensionsOptions, provider);
         return providerSettings.ResolveModelOrDeployment(modelId) ?? modelId;
+    }
+
+    private static VKAIProviderType? ResolveEffectiveProvider(
+        VKAIProviderType? explicitProvider,
+        string? rawModelId,
+        VKAIMEAIOptions? extensionsOptions)
+    {
+        if (explicitProvider.HasValue)
+        {
+            return explicitProvider.Value;
+        }
+
+        if (extensionsOptions is { ProviderSettings.Count: > 0 })
+        {
+            return VKAIMEAIBlock.ResolveProviderOptions(extensionsOptions, serviceKey: null).Provider;
+        }
+
+        return VKAIModelIds.ResolveProvider(rawModelId);
+    }
+
+    private static JsonElement GetOrTranslateSchema(
+        string rawSchema,
+        VKAIProviderType? effectiveProvider,
+        IEnumerable<IVKMEAIProviderAdapter>? providerAdapters)
+    {
+        var cacheKey = $"{effectiveProvider?.ToString() ?? "Default"}:{rawSchema}";
+        if (SchemaCache.TryGetValue(cacheKey, out var cached))
+        {
+            return cached;
+        }
+
+        var adapter = effectiveProvider.HasValue
+            ? providerAdapters?.FirstOrDefault(a => a.Provider == effectiveProvider.Value)
+            : null;
+        var translated = adapter?.TranslateResponseSchema(rawSchema) ?? rawSchema;
+
+        using var doc = JsonDocument.Parse(translated);
+        var cloned = doc.RootElement.Clone();
+
+        if (SchemaCache.TryAdd(cacheKey, cloned))
+        {
+            SchemaCacheOrder.Enqueue(cacheKey);
+            while (SchemaCache.Count > MaxSchemaCacheEntries && SchemaCacheOrder.TryDequeue(out var oldestKey))
+            {
+                if (!string.Equals(oldestKey, cacheKey, StringComparison.Ordinal))
+                {
+                    SchemaCache.TryRemove(oldestKey, out _);
+                }
+            }
+        }
+
+        return SchemaCache.TryGetValue(cacheKey, out var finalValue) ? finalValue : cloned;
     }
 }

@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using VK.Blocks.AI.StructuredOutput.Internal;
 using VK.Blocks.Core;
 
 namespace VK.Blocks.AI;
@@ -10,7 +12,7 @@ public sealed partial class VKAIBlock
     // [SG Hook]
     static partial void RegisterBlockCustom(IVKAIBuilder builder)
     {
-        _ = builder;
+        builder.Services.TryAddSingleton<IVKStructuredOutputProcessor, NoOpStructuredOutputProcessor>();
     }
 
     // [SG Hook]

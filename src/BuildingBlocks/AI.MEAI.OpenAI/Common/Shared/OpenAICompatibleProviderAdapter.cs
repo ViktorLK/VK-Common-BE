@@ -1,0 +1,40 @@
+#pragma warning disable MEAI001
+
+using System;
+using System.Net.Http;
+using Microsoft.Extensions.AI;
+using VK.Blocks.Core;
+
+namespace VK.Blocks.AI.MEAI.OpenAI.Common.Shared;
+
+/// <summary>
+/// Shared adapter for OpenAI-compatible endpoints (e.g. Custom, DeepSeek, XAI, Mistral).
+/// </summary>
+internal sealed class OpenAICompatibleProviderAdapter(VKAIProviderType provider = VKAIProviderType.Custom) : IVKMEAIProviderAdapter
+{
+    public VKAIProviderType Provider { get; } = provider;
+
+    public IChatClient CreateChatClient(VKAIMEAIProviderSettings options, HttpClient httpClient)
+        => OpenAIClientFactoryHelper.CreateChatClient(options, httpClient);
+
+    public IEmbeddingGenerator<string, Embedding<float>> CreateEmbeddingGenerator(VKAIMEAIProviderSettings options, HttpClient httpClient)
+        => OpenAIClientFactoryHelper.CreateEmbeddingGenerator(options, httpClient);
+
+    public ITextToSpeechClient CreateTextToSpeechClient(VKAIMEAIProviderSettings options, HttpClient httpClient)
+        => OpenAIClientFactoryHelper.CreateTextToSpeechClient(options, httpClient);
+
+    public ISpeechToTextClient CreateSpeechToTextClient(VKAIMEAIProviderSettings options, HttpClient httpClient)
+        => OpenAIClientFactoryHelper.CreateSpeechToTextClient(options, httpClient);
+
+    public IImageGenerator CreateImageGenerator(VKAIMEAIProviderSettings options, HttpClient httpClient)
+        => OpenAIClientFactoryHelper.CreateImageGenerator(options, httpClient);
+
+    public int? TryExtractHttpStatusCode(Exception exception)
+        => OpenAIClientFactoryHelper.TryExtractHttpStatusCode(exception);
+
+    public TimeSpan? TryExtractRetryAfter(Exception exception, TimeProvider timeProvider)
+        => OpenAIClientFactoryHelper.TryExtractRetryAfter(exception, timeProvider);
+
+    public VKError? TryMapException(Exception exception, TimeProvider timeProvider)
+        => OpenAIClientFactoryHelper.TryMapException(exception, timeProvider);
+}
