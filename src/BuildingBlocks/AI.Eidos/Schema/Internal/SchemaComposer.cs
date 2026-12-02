@@ -72,7 +72,7 @@ internal static class SchemaComposer
 
             return baseNode.ToJsonString();
         }
-        catch (Exception)
+        catch (System.Text.Json.JsonException)
         {
             // If overlay parsing or merge fails, fall back to base schema or overlay safely
             return !string.IsNullOrWhiteSpace(baseSchemaJson) ? baseSchemaJson : overlaySchemaJson;
@@ -85,7 +85,7 @@ internal static class SchemaComposer
     /// </summary>
     public static VKAIEidosSchema Compose(
         VKAIEidosSchema baseSchema,
-        params VKAIEidosSchemaFragment[] fragments)
+        params VKSchemaFragment[] fragments)
     {
         VKGuard.NotNull(baseSchema);
         if (fragments is null || fragments.Length == 0)

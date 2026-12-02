@@ -1,10 +1,10 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using System.Linq;
 using System.Reflection;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Schema;
@@ -19,6 +19,8 @@ namespace VK.Blocks.AI.Eidos.Schema.Internal;
 /// </summary>
 internal sealed class DefaultSchemaFactory : IVKSchemaFactory
 {
+    private const int MaxDepth = 32;
+
     private static readonly JsonSchemaExporterOptions DefaultExporterOptions = new()
     {
         TransformSchemaNode = (context, schema) =>
@@ -53,13 +55,13 @@ internal sealed class DefaultSchemaFactory : IVKSchemaFactory
         }
     };
 
-    private readonly ConcurrentDictionary<string, VKAIEidosSchema> _schemaCache = new(StringComparer.Ordinal);
-    private readonly ConcurrentQueue<string> _schemaCacheOrder = new();
+    private readonly BoundedCache<string, VKAIEidosSchema> _schemaCache;
     private readonly VKSchemaOptions _options;
 
-    public DefaultSchemaFactory(IOptions<VKSchemaOptions>? options = null)
+    public DefaultSchemaFactory(IOptions<VKSchemaOptions> options)
     {
-        _options = options?.Value ?? new VKSchemaOptions();
+        _options = VKGuard.NotNull(options).Value;
+        _schemaCache = new BoundedCache<string, VKAIEidosSchema>(_options.MaxCachedSchemas, StringComparer.Ordinal);
     }
 
     public VKAIEidosSchema FromType<T>(
@@ -79,7 +81,7 @@ internal sealed class DefaultSchemaFactory : IVKSchemaFactory
         VKGuard.NotNull(targetType);
 
         var name = schemaName ?? targetType.Name;
-        var cacheKey = BuildCacheKey(targetType, name, serializerOptions, templateArgs);
+        var cacheKey = BuildCacheKey("type", targetType, name, serializerOptions, templateArgs);
 
         if (_options.EnableSchemaCache && _schemaCache.TryGetValue(cacheKey, out var cachedSchema))
         {
@@ -89,17 +91,12 @@ internal sealed class DefaultSchemaFactory : IVKSchemaFactory
         var options = serializerOptions ?? JsonSerializerOptions.Default;
         var node = options.GetJsonSchemaAsNode(targetType, DefaultExporterOptions);
 
-        if (node is JsonObject objNode)
+        if (node is JsonObject objNode && _options.InjectSchemaHeader)
         {
-            CleanNullableTypes(objNode);
-
-            if (_options.InjectSchemaHeader)
-            {
-                InjectSchemaHeaders(objNode, name);
-            }
+            InjectSchemaHeaders(objNode, name);
         }
 
-        var requiredList = ExtractRequiredProperties(targetType, node);
+        var requiredList = ExtractRequiredProperties(targetType, node, options);
 
         if (node is JsonObject rootObj && templateArgs is { Count: > 0 })
         {
@@ -119,7 +116,7 @@ internal sealed class DefaultSchemaFactory : IVKSchemaFactory
 
         if (_options.EnableSchemaCache)
         {
-            CacheSchema(cacheKey, result);
+            _schemaCache.Set(cacheKey, result);
         }
 
         return result;
@@ -150,10 +147,11 @@ internal sealed class DefaultSchemaFactory : IVKSchemaFactory
 
         var schema = FromType(targetType, schemaName, serializerOptions, templateArgs);
         var resolvedVersion = string.IsNullOrWhiteSpace(version) ? "1.0" : version;
+        var typeIdentifier = targetType.FullName ?? targetType.Name;
 
         return new VKAIEidosResponseContract
         {
-            ContractId = $"{contractName}:{targetType.Name}:{resolvedVersion}",
+            ContractId = $"{contractName}:{typeIdentifier}:{resolvedVersion}",
             ContractName = contractName,
             Description = description ?? $"Response contract generated for {targetType.Name}",
             Version = resolvedVersion,
@@ -179,53 +177,58 @@ internal sealed class DefaultSchemaFactory : IVKSchemaFactory
         VKGuard.NotNullOrWhiteSpace(discriminatorProperty);
 
         var name = schemaName ?? baseType.Name;
-        var derivedAttributes = baseType.GetCustomAttributes<JsonDerivedTypeAttribute>().ToList();
-
-        var oneOfArray = new JsonArray();
-
-        if (derivedAttributes.Count > 0)
+        var cacheKey = BuildCacheKey($"poly:{discriminatorProperty}", baseType, name, serializerOptions, templateArgs: null);
+        if (_options.EnableSchemaCache && _schemaCache.TryGetValue(cacheKey, out var cached))
         {
-            foreach (var attr in derivedAttributes)
-            {
-                var derivedType = attr.DerivedType;
-                var typeDiscriminatorValue = attr.TypeDiscriminator?.ToString() ?? derivedType.Name;
-
-                var branchSchema = FromType(derivedType, derivedType.Name, serializerOptions);
-                var branchDoc = JsonNode.Parse(branchSchema.RawJsonSchema);
-
-                if (branchDoc is JsonObject branchObj)
-                {
-                    if (branchObj["properties"] is not JsonObject props)
-                    {
-                        props = [];
-                        branchObj["properties"] = props;
-                    }
-
-                    // Inject fixed discriminator enum
-                    props[discriminatorProperty] = new JsonObject
-                    {
-                        ["type"] = "string",
-                        ["enum"] = new JsonArray { typeDiscriminatorValue }
-                    };
-
-                    if (branchObj["required"] is not JsonArray reqArr)
-                    {
-                        reqArr = [];
-                        branchObj["required"] = reqArr;
-                    }
-
-                    if (!reqArr.Any(x => x?.GetValue<string>() == discriminatorProperty))
-                    {
-                        reqArr.Add(discriminatorProperty);
-                    }
-
-                    oneOfArray.Add(branchObj);
-                }
-            }
+            return cached;
         }
-        else
+
+        var derivedAttributes = baseType.GetCustomAttributes<JsonDerivedTypeAttribute>().ToList();
+        if (derivedAttributes.Count == 0)
         {
             return FromType(baseType, name, serializerOptions);
+        }
+
+        var oneOfArray = new JsonArray();
+        foreach (var attr in derivedAttributes)
+        {
+            var derivedType = attr.DerivedType;
+            var typeDiscriminatorValue = attr.TypeDiscriminator?.ToString() ?? derivedType.Name;
+
+            var branchSchema = FromType(derivedType, derivedType.Name, serializerOptions);
+            var branchDoc = JsonNode.Parse(branchSchema.RawJsonSchema);
+
+            if (branchDoc is JsonObject branchObj)
+            {
+                // Keep $schema / $id only at the root polymorphic document.
+                branchObj.Remove("$schema");
+                branchObj.Remove("$id");
+
+                if (branchObj["properties"] is not JsonObject props)
+                {
+                    props = [];
+                    branchObj["properties"] = props;
+                }
+
+                props[discriminatorProperty] = new JsonObject
+                {
+                    ["type"] = "string",
+                    ["enum"] = new JsonArray { typeDiscriminatorValue }
+                };
+
+                if (branchObj["required"] is not JsonArray reqArr)
+                {
+                    reqArr = [];
+                    branchObj["required"] = reqArr;
+                }
+
+                if (!reqArr.Any(x => x is JsonValue jv && jv.TryGetValue<string>(out var s) && s == discriminatorProperty))
+                {
+                    reqArr.Add(discriminatorProperty);
+                }
+
+                oneOfArray.Add(branchObj);
+            }
         }
 
         var rootNode = new JsonObject
@@ -246,13 +249,20 @@ internal sealed class DefaultSchemaFactory : IVKSchemaFactory
         var rawJson = rootNode.ToJsonString();
         var fingerprint = ComputeFingerprint(rootNode);
 
-        return new VKAIEidosSchema
+        var result = new VKAIEidosSchema
         {
             SchemaName = name,
             RawJsonSchema = rawJson,
             RequiredProperties = [discriminatorProperty],
             Fingerprint = fingerprint
         };
+
+        if (_options.EnableSchemaCache)
+        {
+            _schemaCache.Set(cacheKey, result);
+        }
+
+        return result;
     }
 
     public string MergeSchemas(string baseSchemaJson, string overlaySchemaJson)
@@ -262,7 +272,7 @@ internal sealed class DefaultSchemaFactory : IVKSchemaFactory
 
     public VKAIEidosSchema Compose(
         VKAIEidosSchema baseSchema,
-        params VKAIEidosSchemaFragment[] fragments)
+        params VKSchemaFragment[] fragments)
     {
         return SchemaComposer.Compose(baseSchema, fragments);
     }
@@ -275,23 +285,6 @@ internal sealed class DefaultSchemaFactory : IVKSchemaFactory
     public string ComputeFingerprint(JsonNode node)
     {
         return SchemaFingerprint.Compute(node);
-    }
-
-    private void CacheSchema(string cacheKey, VKAIEidosSchema schema)
-    {
-        var maxEntries = Math.Max(1, _options.MaxCachedSchemas);
-        if (_schemaCache.TryAdd(cacheKey, schema))
-        {
-            _schemaCacheOrder.Enqueue(cacheKey);
-            while (_schemaCache.Count > maxEntries && _schemaCacheOrder.TryDequeue(out var oldestKey))
-            {
-                _schemaCache.TryRemove(oldestKey, out _);
-            }
-        }
-        else
-        {
-            _schemaCache[cacheKey] = schema;
-        }
     }
 
     private void InjectSchemaHeaders(JsonObject objNode, string schemaName)
@@ -309,28 +302,68 @@ internal sealed class DefaultSchemaFactory : IVKSchemaFactory
     }
 
     private static string BuildCacheKey(
+        string prefix,
         Type targetType,
         string schemaName,
         JsonSerializerOptions? serializerOptions,
         IReadOnlyDictionary<string, string>? templateArgs)
     {
-        var typeKey = targetType.AssemblyQualifiedName ?? targetType.FullName ?? targetType.Name;
-        var optHash = serializerOptions?.GetHashCode() ?? 0;
-        var argsHash = 0;
+        var sb = new StringBuilder(128);
+        sb.Append(prefix)
+            .Append('|')
+            .Append(targetType.AssemblyQualifiedName ?? targetType.FullName ?? targetType.Name)
+            .Append('|')
+            .Append(schemaName)
+            .Append('|');
 
-        if (templateArgs is { Count: > 0 })
+        if (serializerOptions is null)
         {
-            foreach (var (k, v) in templateArgs)
+            sb.Append("default");
+        }
+        else
+        {
+            sb.Append(serializerOptions.PropertyNamingPolicy?.GetType().FullName ?? "none")
+                .Append(',')
+                .Append(serializerOptions.DictionaryKeyPolicy?.GetType().FullName ?? "none")
+                .Append(',')
+                .Append(serializerOptions.PropertyNameCaseInsensitive ? '1' : '0')
+                .Append(',')
+                .Append(serializerOptions.IncludeFields ? '1' : '0')
+                .Append(',')
+                .Append((int)serializerOptions.DefaultIgnoreCondition)
+                .Append(',')
+                .Append((int)serializerOptions.NumberHandling)
+                .Append(',');
+
+            for (int i = 0; i < serializerOptions.Converters.Count; i++)
             {
-                argsHash = HashCode.Combine(argsHash, k, v);
+                if (i > 0) sb.Append(';');
+                sb.Append(serializerOptions.Converters[i].GetType().FullName);
             }
         }
 
-        return $"{typeKey}:{schemaName}:{optHash}:{argsHash}";
+        if (templateArgs is { Count: > 0 })
+        {
+            sb.Append('|');
+            foreach (var (k, v) in templateArgs.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+            {
+                sb.Append(k).Append('=').Append(v).Append(';');
+            }
+        }
+
+        return sb.ToString();
     }
 
-    private static void ApplyTemplateReplacements(JsonNode node, IReadOnlyDictionary<string, string> templateArgs)
+    private static void ApplyTemplateReplacements(
+        JsonNode node,
+        IReadOnlyDictionary<string, string> templateArgs,
+        int depth = 0)
     {
+        if (depth > MaxDepth)
+        {
+            return;
+        }
+
         if (node is JsonObject obj)
         {
             if (obj.TryGetPropertyValue("description", out var descNode) &&
@@ -348,7 +381,7 @@ internal sealed class DefaultSchemaFactory : IVKSchemaFactory
             {
                 if (child is not null)
                 {
-                    ApplyTemplateReplacements(child, templateArgs);
+                    ApplyTemplateReplacements(child, templateArgs, depth + 1);
                 }
             }
         }
@@ -358,118 +391,151 @@ internal sealed class DefaultSchemaFactory : IVKSchemaFactory
             {
                 if (item is not null)
                 {
-                    ApplyTemplateReplacements(item, templateArgs);
+                    ApplyTemplateReplacements(item, templateArgs, depth + 1);
                 }
             }
         }
     }
 
-    private static void CleanNullableTypes(JsonNode node)
-    {
-        if (node is JsonObject obj)
-        {
-            if (obj.TryGetPropertyValue("type", out var typeNode) && typeNode is JsonArray typeArr)
-            {
-                string? nonNullType = null;
-                foreach (var item in typeArr)
-                {
-                    if (item?.GetValue<string>() is { Length: > 0 } typeStr &&
-                        !string.Equals(typeStr, "null", StringComparison.OrdinalIgnoreCase))
-                    {
-                        nonNullType = typeStr;
-                        break;
-                    }
-                }
-
-                if (nonNullType is not null)
-                {
-                    obj["type"] = nonNullType;
-                }
-            }
-
-            foreach (var (_, child) in obj)
-            {
-                if (child is not null)
-                {
-                    CleanNullableTypes(child);
-                }
-            }
-        }
-        else if (node is JsonArray arr)
-        {
-            foreach (var item in arr)
-            {
-                if (item is not null)
-                {
-                    CleanNullableTypes(item);
-                }
-            }
-        }
-    }
-
-    private static List<string> ExtractRequiredProperties(Type targetType, JsonNode? node)
+    private static List<string> ExtractRequiredProperties(Type targetType, JsonNode? node, JsonSerializerOptions serializerOptions)
     {
         if (node is not JsonObject obj)
-            return [];
-
-        if (!obj.ContainsKey("required") || obj["required"] is not JsonArray requiredArray)
         {
-            requiredArray = [];
-            obj["required"] = requiredArray;
+            return [];
         }
 
         // Local instance prevents cross-thread shared mutable NullabilityInfoContext state (EID-08).
         var nullabilityContext = new NullabilityInfoContext();
-        var propertiesMap = targetType.GetProperties(BindingFlags.Public | BindingFlags.Instance);
-        var jsonPropNames = new Dictionary<string, PropertyInfo>(StringComparer.OrdinalIgnoreCase);
+        var visited = new HashSet<Type>();
+        return PopulateRequiredPropertiesRecursive(targetType, obj, serializerOptions, nullabilityContext, visited, depth: 0);
+    }
 
-        foreach (var p in propertiesMap)
+    private static List<string> PopulateRequiredPropertiesRecursive(
+        Type targetType,
+        JsonObject obj,
+        JsonSerializerOptions serializerOptions,
+        NullabilityInfoContext nullabilityContext,
+        HashSet<Type> visited,
+        int depth)
+    {
+        if (depth > MaxDepth || !visited.Add(targetType))
         {
-            var jsonPropAttr = p.GetCustomAttribute<JsonPropertyNameAttribute>();
-            var propName = jsonPropAttr?.Name ?? p.Name;
-            jsonPropNames[propName] = p;
+            return ReadRequiredArray(obj);
         }
 
-        if (obj.TryGetPropertyValue("properties", out var propsNode) && propsNode is JsonObject propertiesObj)
+        try
         {
-            foreach (var (jsonPropName, propNode) in propertiesObj)
+            if (!obj.ContainsKey("required") || obj["required"] is not JsonArray requiredArray)
             {
-                bool isRequired;
-                if (jsonPropNames.TryGetValue(jsonPropName, out var pInfo))
+                requiredArray = [];
+                obj["required"] = requiredArray;
+            }
+
+            var propertiesMap = targetType.GetProperties(BindingFlags.Public | BindingFlags.Instance);
+            var jsonPropNames = new Dictionary<string, PropertyInfo>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var p in propertiesMap)
+            {
+                var jsonPropAttr = p.GetCustomAttribute<JsonPropertyNameAttribute>();
+                var propName = jsonPropAttr?.Name
+                    ?? serializerOptions.PropertyNamingPolicy?.ConvertName(p.Name)
+                    ?? p.Name;
+                jsonPropNames[propName] = p;
+            }
+
+            if (obj.TryGetPropertyValue("properties", out var propsNode) && propsNode is JsonObject propertiesObj)
+            {
+                foreach (var (jsonPropName, propNode) in propertiesObj)
                 {
-                    if (propNode is JsonObject propObj && !propObj.ContainsKey("description"))
+                    bool isRequired;
+                    if (jsonPropNames.TryGetValue(jsonPropName, out var pInfo))
                     {
-                        var descAttr = pInfo.GetCustomAttribute<DescriptionAttribute>();
-                        if (descAttr is not null && !string.IsNullOrWhiteSpace(descAttr.Description))
+                        if (propNode is JsonObject propObj && !propObj.ContainsKey("description"))
                         {
-                            propObj["description"] = descAttr.Description;
+                            var descAttr = pInfo.GetCustomAttribute<DescriptionAttribute>();
+                            if (descAttr is not null && !string.IsNullOrWhiteSpace(descAttr.Description))
+                            {
+                                propObj["description"] = descAttr.Description;
+                            }
+                        }
+
+                        var hasRequiredAttr = pInfo.GetCustomAttribute<JsonRequiredAttribute>() is not null ||
+                                             pInfo.GetCustomAttribute<RequiredAttribute>() is not null;
+
+                        var isNullableType = Nullable.GetUnderlyingType(pInfo.PropertyType) is not null ||
+                                             nullabilityContext.Create(pInfo).WriteState == NullabilityState.Nullable;
+
+                        isRequired = hasRequiredAttr || !isNullableType;
+
+                        if (propNode is JsonObject nestedObj && !nestedObj.ContainsKey("$ref"))
+                        {
+                            var unwrappedType = Nullable.GetUnderlyingType(pInfo.PropertyType) ?? pInfo.PropertyType;
+                            if (nestedObj.ContainsKey("properties"))
+                            {
+                                PopulateRequiredPropertiesRecursive(unwrappedType, nestedObj, serializerOptions, nullabilityContext, visited, depth + 1);
+                            }
+                            else if (nestedObj.TryGetPropertyValue("items", out var itemsNode) &&
+                                     itemsNode is JsonObject itemsObj &&
+                                     itemsObj.ContainsKey("properties") &&
+                                     TryGetSequenceElementType(unwrappedType, out var elemType))
+                            {
+                                PopulateRequiredPropertiesRecursive(elemType, itemsObj, serializerOptions, nullabilityContext, visited, depth + 1);
+                            }
                         }
                     }
+                    else
+                    {
+                        isRequired = true;
+                    }
 
-                    var hasRequiredAttr = pInfo.GetCustomAttribute<JsonRequiredAttribute>() is not null ||
-                                         pInfo.GetCustomAttribute<RequiredAttribute>() is not null;
-
-                    var isNullableType = Nullable.GetUnderlyingType(pInfo.PropertyType) is not null ||
-                                         nullabilityContext.Create(pInfo).WriteState == NullabilityState.Nullable;
-
-                    isRequired = hasRequiredAttr || !isNullableType;
-                }
-                else
-                {
-                    isRequired = true;
-                }
-
-                if (isRequired && !requiredArray.Any(x => x?.GetValue<string>() == jsonPropName))
-                {
-                    requiredArray.Add(jsonPropName);
+                    if (isRequired && !requiredArray.Any(x => x is JsonValue jv && jv.TryGetValue<string>(out var s) && s == jsonPropName))
+                    {
+                        requiredArray.Add(jsonPropName);
+                    }
                 }
             }
+
+            return ReadRequiredArray(obj);
+        }
+        finally
+        {
+            visited.Remove(targetType);
+        }
+    }
+
+    private static bool TryGetSequenceElementType(Type type, out Type elementType)
+    {
+        if (type.IsArray && type.GetElementType() is { } arrayElem)
+        {
+            elementType = arrayElem;
+            return true;
+        }
+
+        if (type.IsGenericType)
+        {
+            var genArgs = type.GetGenericArguments();
+            if (genArgs.Length == 1)
+            {
+                elementType = genArgs[0];
+                return true;
+            }
+        }
+
+        elementType = typeof(object);
+        return false;
+    }
+
+    private static List<string> ReadRequiredArray(JsonObject obj)
+    {
+        if (obj["required"] is not JsonArray requiredArray)
+        {
+            return [];
         }
 
         var requiredList = new List<string>(requiredArray.Count);
         foreach (var item in requiredArray)
         {
-            if (item?.GetValue<string>() is string reqName)
+            if (item is JsonValue jv && jv.TryGetValue<string>(out var reqName))
             {
                 requiredList.Add(reqName);
             }

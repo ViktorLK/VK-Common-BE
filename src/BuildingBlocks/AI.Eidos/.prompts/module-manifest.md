@@ -2,36 +2,42 @@
 
 # VK.Blocks AI.Eidos Manifest
 
-Pure zero-I/O, zero-Psyche, zero-vendor-SDK capability block governing response contracts, static capability negotiation with provider-neutral projection, and deterministic local extraction, schema validation, syntax repair, and strongly-typed DTO binding; delegates prompt assembly, vendor wire schema translation, model execution/retries, circuit-breaker health, domain effect dispatch, and durable persistence to owning modules.
+Pure zero-I/O capability block governing response contracts, explicit-opt-in mode negotiation with provider-neutral projection, and deterministic local extraction, schema validation, and typed binding; delegates prompt assembly, vendor schema translation, model execution, health state, domain effects, and persistence to owning modules.
 
 ## 1. Ownership
 - **Owns**: OWN-OUTPUT-CONTRACT, OWN-OUTPUT-NEGOTIATION, OWN-OUTPUT-PARSE
 - **Delegates**: OWN-PORT-CONTRACT → AI, OWN-PORT-ERRORS → AI, OWN-CATALOG → AI, OWN-PROVIDER-TRANSLATION → AI.MEAI, OWN-MODEL-CALL → AI.MEAI, OWN-TRANSPORT-RESILIENCE → AI.MEAI, OWN-CONN-HEALTH → AI.Synapse, OWN-OUTPUT-EFFECTS → AI.Efferent, OWN-AUDIT-PERSISTENCE → Host
 
 ## 2. Boundaries
-- **Non-goals**: Prompt text/message assembly (`AI.Psyche`), vendor-specific JSON Schema or tool translation (`AI.MEAI.{OpenAI|Google|Ollama}`), implicit LLM re-invocation loops (`AI.MEAI` / `AI.Cortex`), circuit-breaker state (`AI.Synapse`), domain event/effect dispatching (`AI.Efferent`), and durable contract registry or audit persistence (`Host`).
-- **Standalone Capability**: `AI.Eidos` depends exclusively on `VK.Blocks.Core` and `VK.Blocks.AI` so both dialogue pipelines (`AI.Cortex` / `AI.Psyche`) and non-dialogue offline or background consumers (`AI.Engram`, `AI.Corpus`, `AI.Afferent`) consume structured output governance without pulling in conversation state.
+- **Non-goals**: Implicit model re-invocation or repair loops (reconsider only if a dedicated orchestration layer outside per-turn pipelines requires closed-loop retries), and automatic silent degradation to prompt-based JSON mode (reconsider only if an ecosystem-wide fallback policy is adopted).
+- **Dialogue Independence**: Usable by non-dialogue offline and background consumers without pulling in conversation state or prompt-assembly lifecycles.
 
 ## 3. Public Surface
-- Contract and schema factory, logical/versioned resolver, fluent dynamic schema builder, and offline schema migration/evolution analyzers (`IVKSchemaFactory`, `IVKSchemaResolver`, `VKDynamicSchemaBuilder`, `IVKSchemaMigrator`, `IVKSchemaEvolutionAnalyzer`).
-- Static three-state capability detector, contract negotiator, and provider-neutral contract projector (`IVKProviderCapabilityDetector`, `IVKContractNegotiator`, `IVKContractProjector`).
-- Deterministic local JSON extractor, schema validator, typed binder, advisory corrective-prompt repair/retry policy, and provisional streaming parser (`IVKMaterializationValidator`, `IVKMaterializationBinder`, `IVKMaterializationRepairService`, `IVKMaterializationRetryPolicy`, `IVKStreamingParser`).
-- Standalone cross-slice coordinator (`IVKOutputContractOrchestrator`), `VK.Blocks.AI` seam adapter (`EidosStructuredOutputProcessor` implementing `IVKStructuredOutputProcessor`), and per-turn request arguments (`VKAIEidosRequestArgs`).
+- Static-type, polymorphic-union, and dynamic schema construction, plus logical/versioned contract resolution.
+- Three-state capability evaluation, explicit-opt-in mode negotiation, and separated provider-neutral projection strategies for native structured output and optional prompt-based JSON.
+- Deterministic local payload extraction, optional lenient syntax repair, pre-binding schema validation, typed object binding, and provisional incremental streaming parsing.
+- Cross-slice pre-call preparation and post-call materialization coordination, plus the shared structured-output seam implementation.
 
 ## 4. Defaults & Overrides
-- Co-locates bounded in-memory schema caches and contract registries, catalog-backed three-state capability detection, deterministic local syntax repair, and strict/lenient DTO binders registered idempotently via `TryAdd`.
-- Replaces `VK.Blocks.AI`'s fallback `NoOpStructuredOutputProcessor` deterministically at the `Provided` tier (`IVKStructuredOutputProcessor`), while preserving any explicit `Host` custom registration regardless of registration order (`ARCH-05`).
-- `Host` overrides contract registries, capability overrides, validators, or schema migrators deterministically via standard DI registrations without registration-order sensitivity.
+- Co-locates bounded in-memory schema caches and contract registries, catalog-backed capability detection, strict/lenient local binding, and independently replaceable mode-specific projection strategies.
+- Block registration wires the cross-slice coordinator and replaces the shared structured-output fallback at the Provided tier; prompt-based JSON projection is an optional feature slice not enabled by default, and deterministic per-service overrides are configured explicitly via the module builder.
 
 ## 5. Invariants
-- **EID-01** MUST remain completely decoupled from `AI.Psyche`, third-party AI/vendor SDKs, HTTP transports, and persistence engines.
-- **EID-02** MUST project contracts solely into provider-neutral representations (`Excludes: OWN-PROVIDER-TRANSLATION`); vendor-specific JSON Schema transformations belong exclusively to `AI.MEAI.{OpenAI|Google|Ollama}`.
-- **EID-03** MUST evaluate model capabilities through `IVKAIModelCatalog` three-state facts (`Supported` / `Unsupported` / `Unknown`) and explicit overrides (`AIB-04`); model-name substring/prefix heuristics are prohibited and `Unknown` MUST NOT be silently treated as `Unsupported`.
-- **EID-04** MUST keep extraction, local syntax repair, schema validation, and DTO binding purely local and deterministic; MUST NEVER implicitly re-invoke LLM calls or hold circuit-breaker state (`Resilience Layering`), returning advisory recovery decisions to the caller instead.
-- **EID-05** MUST validate output against the contract schema before DTO binding and surface empty or invalid payloads as explicit typed `VKResult` failures using centralized `VKAIEidosErrors` constants — never swallowing failures as `VKResult.Success` with null models.
-- **EID-06** MUST treat streaming partial output as provisional until full payload validation and binding succeed.
-- **EID-07** MUST separate logical contract identity (`ContractName`) from `Version` and keep schema migration and compatibility analysis strictly offline off per-turn hot paths.
-- **EID-08** MUST bound all in-memory schema caches and contract registries (`DNA-05`), avoid shared mutable reflection state across threads, and measure durations solely via injected `TimeProvider` (`CS.06`).
-- **EID-09** MUST emit telemetry and logs solely through `[VKBlockDiagnostics<VKAIEidosBlock>]` and `[LoggerMessage]` with low-cardinality tags (`OR.01`), excluding raw LLM response payloads from logs and metrics by default (`AIB-08`).
+### Purity & Projection
+- **EID-01** MUST remain pure zero-I/O in-process execution with no conversation-state coupling.
+- **EID-02** MUST project contracts strictly into provider-neutral representations; vendor-specific JSON Schema transformations belong exclusively to provider adapters.
+
+### Negotiation
+- **EID-03** MUST evaluate model capabilities exclusively via three-state catalog facts (Supported / Unsupported / Unknown) and explicit overrides without model-name heuristics; Unknown MUST NOT be treated as Unsupported, and prompt-based JSON mode MUST require explicit opt-in rather than silent degradation when native structured output is Unsupported (fail fast instead).
+
+### Materialization & Streaming
+- **EID-04** MUST keep extraction, local syntax repair, schema validation, and typed binding purely local and deterministic; MUST NEVER implicitly re-invoke models or hold circuit-breaker state.
+- **EID-05** MUST validate extracted payloads against the contract schema before typed binding and fail explicitly on empty or invalid payloads — never returning success with a null model.
+- **EID-06** MUST treat streaming partial output as provisional until full payload validation succeeds.
+
+### Schema & Runtime Safety
+- **EID-07** MUST separate logical contract identity from version.
+- **EID-08** MUST avoid shared mutable reflection or nullability-inspection state across threads during schema generation.
+- **EID-09** MUST exclude raw model response payloads from logs and metrics by default.
 
 </manifest>
