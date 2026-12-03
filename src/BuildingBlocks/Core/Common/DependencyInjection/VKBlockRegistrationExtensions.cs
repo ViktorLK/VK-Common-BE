@@ -139,13 +139,11 @@ public static class VKBlockRegistrationExtensions
 
                 // NOTE (CONCURRENCY & THREAD-SAFETY WARNING):
                 // IServiceCollection is not thread-safe and is strictly intended for single-threaded configuration.
-                // These two 'Replace' operations are non-atomic. In highly dynamic, multi-threaded registration contexts,
-                // there is a temporary race-condition window where direct injection (resolving transformedOptions)
-                // and IOptions/IOptionsFactory injection (resolving existingOptions) might become desynchronized.
                 // Reconfiguration/fluent transforms MUST only occur during the synchronous single-threaded Startup/Configure phase.
-                services.Replace(ServiceDescriptor.Singleton(transformedOptions));
                 var registry = GetOrCreateRegistry<TOptions>(services);
                 registry.Set(Options.DefaultName, transformedOptions);
+                services.Replace(ServiceDescriptor.Singleton<TOptions>(static sp =>
+                    sp.GetRequiredService<IOptions<TOptions>>().Value));
 
                 return transformedOptions;
             }
@@ -167,14 +165,16 @@ public static class VKBlockRegistrationExtensions
             options = transform(options);
         }
 
-        // 1. Registering this early ensures that IsVKServiceRegistered returns true for subsequent calls.
-        services.TryAddSingleton(options);
-
-        // 2. Registry + Factory for IOptions pipeline
+        // 1. Registry + Factory for IOptions pipeline (single source of truth)
         var reg = GetOrCreateRegistry<TOptions>(services);
         reg.Set(Options.DefaultName, options);
 
-        // 3. Validation infrastructure (Still needed for startup check)
+        // 2. Direct TOptions singleton delegates to IOptions<TOptions>.Value so direct injection
+        //    always flows through BlockOptionsFactory<TOptions>.Create() and runs all IValidateOptions<TOptions>.
+        services.TryAddSingleton<TOptions>(static sp =>
+            sp.GetRequiredService<IOptions<TOptions>>().Value);
+
+        // 3. Validation infrastructure (DataAnnotations + Host startup fail-fast)
         services.AddOptions<TOptions>().ValidateDataAnnotations().ValidateOnStart();
 
         return options;
@@ -234,24 +234,33 @@ public static class VKBlockRegistrationExtensions
 
         // [IDEMPOTENCY CHECK] — keyed by (TOptions type, key), not just TOptions type
         var existingDescriptor = services.FirstOrDefault(d =>
-            d.ServiceType == typeof(TOptions) && key.Equals(d.ServiceKey));
+            d.ServiceType == typeof(TOptions) && d.IsKeyedService && Equals(d.ServiceKey, key));
 
         if (existingDescriptor is not null)
         {
-            var existingOptions = (TOptions)existingDescriptor.KeyedImplementationInstance!;
+            var existingRegistry = GetOrCreateRegistry<TOptions>(services);
+            if (!existingRegistry.TryGet(key, out var existingOptions))
+            {
+                existingOptions = existingDescriptor.KeyedImplementationInstance as TOptions
+                    ?? throw VKDependencyException.DualRegistrationMissing($"{typeof(TOptions).Name} (key: {key})");
+            }
 
             if (transform is null)
             {
                 return existingOptions;
             }
 
-            // ADR-016 (keyed variant): re-apply transform, replace just this key's registration
+            // ADR-016 (keyed variant): re-apply transform and update registry (single source of truth)
             var transformedOptions = transform(existingOptions);
-            services.Remove(existingDescriptor);
-            services.AddKeyedSingleton(key, transformedOptions);
+            existingRegistry.Set(key, transformedOptions);
 
-            var registry = GetOrCreateRegistry<TOptions>(services);
-            registry.Set(key, transformedOptions);
+            if (existingDescriptor.KeyedImplementationInstance is not null)
+            {
+                services.Remove(existingDescriptor);
+                services.AddKeyedSingleton<TOptions>(key, static (sp, serviceKey) =>
+                    sp.GetRequiredService<IOptionsMonitor<TOptions>>().Get((string)serviceKey!));
+            }
+
             return transformedOptions;
         }
 
@@ -263,12 +272,14 @@ public static class VKBlockRegistrationExtensions
             options = transform(options);
         }
 
-        // 1. Keyed singleton for [FromKeyedServices("key")] direct injection
-        services.AddKeyedSingleton(key, options);
-
-        // 2. Registry + Factory for IOptions pipeline
+        // 1. Registry + Factory for IOptions pipeline (single source of truth)
         var reg = GetOrCreateRegistry<TOptions>(services);
         reg.Set(key, options);
+
+        // 2. Keyed singleton delegates to IOptionsMonitor<TOptions>.Get(key) so [FromKeyedServices("key")]
+        //    always flows through BlockOptionsFactory<TOptions>.Create(key) and runs all IValidateOptions<TOptions>.
+        services.AddKeyedSingleton<TOptions>(key, static (sp, serviceKey) =>
+            sp.GetRequiredService<IOptionsMonitor<TOptions>>().Get((string)serviceKey!));
 
         // 3. Named validation infrastructure + startup validation
         services.AddOptions<TOptions>(key).ValidateDataAnnotations().ValidateOnStart();
@@ -333,6 +344,6 @@ public static class VKBlockRegistrationExtensions
     /// </summary>
     public static TOptions? GetVKBlockOptions<TOptions>(this IServiceCollection services) where TOptions : class
     {
-        return services.FirstOrDefault(sd => sd.ServiceType == typeof(TOptions))?.ImplementationInstance as TOptions;
+        return VKGuard.NotNull(services).GetVKServiceInstance<TOptions>();
     }
 }

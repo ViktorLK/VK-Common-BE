@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Options;
@@ -9,24 +8,26 @@ namespace VK.Blocks.AI.Eidos.Schema.Internal;
 
 internal sealed class DefaultSchemaResolver(
     IVKSchemaFactory schemaFactory,
-    IOptions<VKSchemaOptions>? options = null) : IVKSchemaResolver
+    IOptions<VKSchemaOptions> options) : IVKSchemaResolver
 {
-    private readonly ConcurrentDictionary<string, VKAIEidosResponseContract> _versionedRegistry = new(StringComparer.Ordinal);
-    private readonly ConcurrentQueue<string> _versionedOrder = new();
-    private readonly ConcurrentDictionary<string, VKAIEidosResponseContract> _defaultRegistry = new(StringComparer.Ordinal);
-    private readonly ConcurrentQueue<string> _defaultOrder = new();
     private readonly IVKSchemaFactory _schemaFactory = VKGuard.NotNull(schemaFactory);
-    private readonly VKSchemaOptions _options = options?.Value ?? new VKSchemaOptions();
+    private readonly VKSchemaOptions _options = VKGuard.NotNull(options).Value;
+    private readonly BoundedCache<string, VKAIEidosResponseContract> _versionedRegistry =
+        new(VKGuard.NotNull(options).Value.MaxRegisteredContracts, StringComparer.Ordinal);
+    private readonly BoundedCache<string, VKAIEidosResponseContract> _defaultRegistry =
+        new(VKGuard.NotNull(options).Value.MaxRegisteredContracts, StringComparer.Ordinal);
+    private readonly Lock _registrationGate = new();
 
     public void RegisterContract(VKAIEidosResponseContract contract)
     {
         VKGuard.NotNull(contract);
 
         var versionedKey = BuildVersionedKey(contract.ContractName, contract.Version);
-        SetBounded(_versionedRegistry, _versionedOrder, versionedKey, contract);
-
-        // Register latest as default version for contract when no specific version is requested.
-        SetBounded(_defaultRegistry, _defaultOrder, contract.ContractName, contract);
+        lock (_registrationGate)
+        {
+            _versionedRegistry.Set(versionedKey, contract);
+            _defaultRegistry.Set(contract.ContractName, contract);
+        }
     }
 
     public Task<VKResult<VKAIEidosResponseContract>> ResolveForContextAsync(
@@ -35,11 +36,17 @@ internal sealed class DefaultSchemaResolver(
         CancellationToken cancellationToken = default)
     {
         VKGuard.NotNullOrWhiteSpace(contractName);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        if (!string.IsNullOrWhiteSpace(version) &&
-            _versionedRegistry.TryGetValue(BuildVersionedKey(contractName, version), out var versionedContract))
+        if (!string.IsNullOrWhiteSpace(version))
         {
-            return Task.FromResult(VKResult.Success(versionedContract));
+            if (_versionedRegistry.TryGetValue(BuildVersionedKey(contractName, version), out var versionedContract))
+            {
+                return Task.FromResult(VKResult.Success(versionedContract));
+            }
+
+            return Task.FromResult(VKResult.Failure<VKAIEidosResponseContract>(
+                VKAIEidosErrors.Schema.ContractNotFound($"{contractName}:{version}")));
         }
 
         if (_defaultRegistry.TryGetValue(contractName, out var defaultContract))
@@ -55,6 +62,8 @@ internal sealed class DefaultSchemaResolver(
         VKAIEidosRequestArgs? args,
         CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         if (args?.ContractSpec is null)
         {
             return null;
@@ -74,30 +83,6 @@ internal sealed class DefaultSchemaResolver(
 
             default:
                 return null;
-        }
-    }
-
-    private void SetBounded(
-        ConcurrentDictionary<string, VKAIEidosResponseContract> registry,
-        ConcurrentQueue<string> order,
-        string key,
-        VKAIEidosResponseContract contract)
-    {
-        var maxEntries = Math.Max(1, _options.MaxRegisteredContracts);
-        if (registry.TryAdd(key, contract))
-        {
-            order.Enqueue(key);
-            while (registry.Count > maxEntries && order.TryDequeue(out var oldestKey))
-            {
-                if (!string.Equals(oldestKey, key, StringComparison.Ordinal))
-                {
-                    registry.TryRemove(oldestKey, out _);
-                }
-            }
-        }
-        else
-        {
-            registry[key] = contract;
         }
     }
 

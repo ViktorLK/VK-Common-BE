@@ -9,7 +9,7 @@ namespace VK.Blocks.Core.DependencyInjection.Internal;
 /// during the DI configuration phase. Resolves the IOptions dual-binding validation
 /// pattern for both default and keyed configuration paths.
 /// </summary>
-internal sealed class BlockOptionsRegistry<TOptions>
+internal sealed class BlockOptionsRegistry<TOptions> : IBlockOptionsRegistry<TOptions>
     where TOptions : class, IVKBlockOptions, new()
 {
     private readonly Dictionary<string, TOptions> _instances = new(StringComparer.Ordinal);

@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -9,6 +10,7 @@ namespace VK.Blocks.Core.Serialization.Internal;
 /// <summary>
 /// A default implementation of <see cref="IVKJsonSerializer"/> using <see cref="System.Text.Json"/>.
 /// </summary>
+[SuppressMessage("VK.Determinism", "VK0004", Justification = "Default IVKJsonSerializer implementation wraps System.Text.Json.JsonSerializer.")] // [CS.06]
 internal sealed class SystemTextJsonSerializer : IVKJsonSerializer
 {
     private static readonly JsonSerializerOptions _defaultOptions = new()

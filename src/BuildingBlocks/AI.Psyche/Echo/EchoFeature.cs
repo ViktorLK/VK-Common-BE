@@ -72,5 +72,15 @@ internal sealed partial class EchoFeature
         {
             failures.Add("MinRetainedTurns cannot be negative.");
         }
+
+        if (options.MaxInMemorySessions <= 0)
+        {
+            failures.Add("MaxInMemorySessions must be greater than zero.");
+        }
+
+        if (options.MaxInMemoryTracesPerSession <= 0)
+        {
+            failures.Add("MaxInMemoryTracesPerSession must be greater than zero.");
+        }
     }
 }

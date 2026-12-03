@@ -68,8 +68,9 @@ public sealed class DefaultPermissionEvaluator(IVKPermissionStore store) : IVKPe
 ---
 
 ## `AP.04` — Configuration Policy (Zero-Reflection)
-- すべての BuildingBlock の Options クラスは `IVKBlockOptions`（または `IVKToggleableBlockOptions`）を実装し、リフレクションに依存しない構成バインディングを実現します。
-- 初期化後は完全に不変（Immutable）とし、フレームワークは `IOptions<T>` とシングルトンプロバイダーの**冪等二重登録（Idempotent Dual-Registration）**を維持します。
+- **Strict Contracts & Immutability**: すべての BuildingBlock の Options クラスは `IVKBlockOptions`（または `IVKToggleableBlockOptions`）を実装し、リフレクションに依存しない構成バインディングを実現します。初期化後は完全に不変（Immutable）とします。
+- **Dual-Registration & Factory Delegation**: `AddVKBlockOptions` は `BlockOptionsRegistry<TOptions>` / `IBlockOptionsRegistry<TOptions>` による構成時の同期的参照を維持しつつ、直接の `TOptions` および Keyed `[FromKeyedServices]` `TOptions` の解決を `IOptions<TOptions>.Value` / `IOptionsMonitor<TOptions>.Get(key)` → `BlockOptionsFactory<TOptions>.Create()` へ委譲し、すべての `IValidateOptions<TOptions>` バリデーションが確実に実行されるようにします（[ADR-021](/docs/04-ArchitectureDecisionRecords/Core/adr-021-direct-immutable-options-injection-via-blockoptionsfactory-delegation.md)）。
+- **Direct Injection Mandate**: BuildingBlock のサービスは `IOptions<VKXxxOptions>` や `IOptionsSnapshot<VKXxxOptions>` ではなく、`VKXxxOptions`（Keyed の場合は `[FromKeyedServices("key")] VKXxxOptions`）を**直接注入**する必要があります。`IOptionsMonitor<T>` は動的な名前付き／Keyed マルチインスタンス参照、または外部フレームワーク基底クラス（例: `AuthenticationHandler<T>`）にのみ限定して使用します。
 
 ---
 

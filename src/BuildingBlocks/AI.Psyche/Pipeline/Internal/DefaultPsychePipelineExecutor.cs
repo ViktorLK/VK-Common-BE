@@ -13,18 +13,21 @@ namespace VK.Blocks.AI.Psyche.Pipeline.Internal;
 /// <summary>
 /// Default implementation of the Psyche pipeline executor.
 /// Inherits from <see cref="VKPipelineExecutorBase{TContext, TResponse}"/> and handles the terminal ChatEngine execution.
-/// Follows AP.01, CS.01, CS.03, and Zero-Reflection architecture (no runtime attribute inspection or concurrent dictionary caching).
+/// Follows AP.01, CS.01, CS.03, CS.06, and Zero-Reflection architecture.
 /// </summary>
 internal sealed class DefaultPsychePipelineExecutor : VKPipelineExecutorBase<VKPsycheContext, VKPsycheResponse>, IVKPsychePipelineExecutor
 {
+    private readonly TimeProvider _timeProvider;
     private readonly ILogger<DefaultPsychePipelineExecutor> _logger;
 
     public DefaultPsychePipelineExecutor(
         IEnumerable<IVKPsychePipelineStage> stages,
         IEnumerable<IVKPsycheMiddleware> middlewares,
+        TimeProvider timeProvider,
         ILogger<DefaultPsychePipelineExecutor> logger)
         : base(stages, middlewares)
     {
+        _timeProvider = VKGuard.NotNull(timeProvider);
         _logger = VKGuard.NotNull(logger);
     }
 
@@ -40,7 +43,7 @@ internal sealed class DefaultPsychePipelineExecutor : VKPipelineExecutorBase<VKP
         activity?.SetTag(VKPsycheDiagnosticsConstants.Tags.CorrelationId, context.CorrelationId);
 
         _logger.ExecutionStarted(context.Request.SessionId, context.CorrelationId);
-        var stopwatch = Stopwatch.StartNew();
+        var startTimestamp = _timeProvider.GetTimestamp();
 
         var result = await base.ExecuteAsync(context, cancellationToken).ConfigureAwait(false);
 
@@ -55,8 +58,7 @@ internal sealed class DefaultPsychePipelineExecutor : VKPipelineExecutorBase<VKP
             activity?.SetTag(VKPsycheDiagnosticsConstants.Tags.BudgetReservedResponse, budget.ReservedResponseTokens);
         }
 
-        stopwatch.Stop();
-        var durationMs = stopwatch.Elapsed.TotalMilliseconds;
+        var durationMs = _timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
         PipelineDiagnostics.RecordPipelineExecution(durationMs, result.IsSuccess);
 
         if (result.IsFailure)
@@ -94,13 +96,13 @@ internal sealed class DefaultPsychePipelineExecutor : VKPipelineExecutorBase<VKP
         using var activity = PipelineDiagnostics.Source.StartActivity("psyche.llm.invoke");
         activity?.SetTag(VKPsycheDiagnosticsConstants.Tags.RequestModel, modelId);
 
-        var stopwatch = Stopwatch.StartNew();
+        var startTimestamp = _timeProvider.GetTimestamp();
         try
         {
             var chatResult = await chatEngine.SendAsync(context.ResponseBuilder.Messages, chatArgs, cancellationToken).ConfigureAwait(false);
-            stopwatch.Stop();
+            var elapsedMs = _timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
 
-            PipelineDiagnostics.RecordLLMInvocation(stopwatch.Elapsed.TotalMilliseconds, modelId, chatResult.IsSuccess);
+            PipelineDiagnostics.RecordLLMInvocation(elapsedMs, modelId, chatResult.IsSuccess);
 
             if (chatResult.IsFailure)
             {
@@ -137,13 +139,13 @@ internal sealed class DefaultPsychePipelineExecutor : VKPipelineExecutorBase<VKP
         }
         catch
         {
-            stopwatch.Stop();
-            PipelineDiagnostics.RecordLLMInvocation(stopwatch.Elapsed.TotalMilliseconds, modelId, false);
+            PipelineDiagnostics.RecordLLMInvocation(_timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds, modelId, false);
             throw;
         }
         finally
         {
-            context.ResponseBuilder.ProfilingMetrics[VKPsycheProfilingKeys.LLMInvocation] = stopwatch.Elapsed.TotalMilliseconds;
+            context.ResponseBuilder.ProfilingMetrics[VKPsycheProfilingKeys.LLMInvocation] =
+                _timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
         }
     }
 
@@ -161,7 +163,7 @@ internal sealed class DefaultPsychePipelineExecutor : VKPipelineExecutorBase<VKP
         activity?.SetPsycheStage(stageName);
         activity?.SetPsycheCorrelationId(context.CorrelationId);
 
-        var stopwatch = Stopwatch.StartNew();
+        var startTimestamp = _timeProvider.GetTimestamp();
         bool isSuccess = false;
         try
         {
@@ -184,8 +186,7 @@ internal sealed class DefaultPsychePipelineExecutor : VKPipelineExecutorBase<VKP
         }
         finally
         {
-            stopwatch.Stop();
-            var durationMs = stopwatch.Elapsed.TotalMilliseconds;
+            var durationMs = _timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
             var profilingKey = $"{stageName}Stage";
             context.ResponseBuilder.ProfilingMetrics[profilingKey] = durationMs;
             PipelineDiagnostics.RecordStageExecution(durationMs, stageName, isSuccess);

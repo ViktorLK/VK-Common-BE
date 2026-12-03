@@ -39,7 +39,7 @@ principle: Vertical Slice Architecture, Contract-First, Result pattern, Zero Imp
 | **AP.01** | 🔴  | `sealed` default. `required` keyword. `VKGuard` at boundaries. No `default!`. `[VK0001, VK0006, CA1852]`                                                 |
 | **AP.02** |     | `TryAdd` only. Idempotent registration. Marker-based dependency validation.                                                                              |
 | **AP.03** | 🟡  | L1:public+VK prefix. L2+:internal+Deep NS (No VK prefix per BB.01).                                                                                      |
-| **AP.04** |     | `IVKBlockOptions` + zero-reflection. Immutable after init. Dual-registration pattern.                                                                    |
+| **AP.04** |     | `IVKBlockOptions` + zero-reflection. Immutable; inject `VKXxxOptions` directly (not `IOptions<T>`); `IOptionsMonitor<T>` only for dynamic/framework base. `[VK0007]` |
 | **AP.05** |     | Args pattern: SG-automated via `[VKRequestOverride]`/`[VKNoRequestOverride]` + ArgsGenerationMode.                                                       |
 | **AP.06** | 🔴  | Anti-overprotection: explicit builder overrides (`builder.OverrideXxx<T>()`) & no silent fallbacks.                                                      |
 | **AP.07** | 🔴  | Non-intrusive capability: Core blocks must not make implicit state decisions; App owns lifecycles.                                                       |
@@ -80,6 +80,7 @@ principle: Vertical Slice Architecture, Contract-First, Result pattern, Zero Imp
 > - **CS.06**: `VK0002` (`TimeProvider`), `VK0003` (`IVKGuidGenerator`), `VK0004` (`IVKJsonSerializer`)
 > - **OR.01**: `CA1848` (`[LoggerMessage]`), `VK1010` (unique EventId)
 > - **AP.01 / AP.03**: `VK0001` / `CA1852` (`sealed`), `VK0006` (no `default!` property initializer), `IDE0130` (`Internal/` namespace)
+> - **AP.04**: `VK0007` (inject `IVKBlockOptions` directly instead of `IOptions<T>`/`IOptionsSnapshot<T>`)
 > - **Governance Self-Lint**: After modifying `.agents/**`, `src/**/.prompts/pitfalls.md`, or `[McpServerTool]` names in `src/Tools/McpServer/`, run `vk_be_agents_lint` (or `dotnet run --project src/Tools/McpServer/VK.Tools.McpServer.csproj -c Release -- --agents-lint`) before finishing.
 >
 > For semantic rules that the compiler cannot check (`CS.01`, `AP.06/07`, `CS.02`, `VKGuard`, `CancellationToken` flow), use `/vk-review-diff` (context-isolated read-only subagent) instead of same-context self-grading.

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
@@ -10,7 +11,7 @@ namespace VK.Blocks.AI.Psyche.Echo.Internal;
 
 /// <summary>
 /// Pipeline stage executing after LLM response completion to automatically persist dialogue traces into IVKEchoStore.
-/// Follows AP.01 (sealed class), CS.01 (Result pattern), CS.03 (ConfigureAwait(false)), and OR.01/BB.04 (Diagnostics & Logging).
+/// Follows AP.01 (sealed class), CS.01 (Result pattern), CS.03 (ConfigureAwait(false)), CS.06 (TimeProvider), and OR.01/BB.04 (Diagnostics & Logging).
 /// </summary>
 [VKTrace("psyche.stage.echo_save")]
 internal sealed class DefaultEchoSaveStage : IVKPsychePipelineStage // [AP.01]
@@ -22,6 +23,7 @@ internal sealed class DefaultEchoSaveStage : IVKPsychePipelineStage // [AP.01]
     private readonly IVKPsycheModelFactory _modelFactory;
     private readonly IVKTokenCounter _tokenCounter;
     private readonly VKEchoOptions _options;
+    private readonly TimeProvider _timeProvider;
     private readonly ILogger<DefaultEchoSaveStage> _logger;
 
     public bool IsActive => _options.Enabled && _options.AutoSaveHistory;
@@ -33,12 +35,14 @@ internal sealed class DefaultEchoSaveStage : IVKPsychePipelineStage // [AP.01]
         IVKPsycheModelFactory modelFactory,
         IVKTokenCounter tokenCounter,
         VKEchoOptions options,
+        TimeProvider timeProvider,
         ILogger<DefaultEchoSaveStage> logger)
     {
         _echoStore = VKGuard.NotNull(echoStore); // [AP.01]
         _modelFactory = VKGuard.NotNull(modelFactory); // [AP.01]
         _tokenCounter = VKGuard.NotNull(tokenCounter); // [AP.01]
         _options = VKGuard.NotNull(options); // [AP.01]
+        _timeProvider = VKGuard.NotNull(timeProvider); // [AP.01] [CS.06]
         _logger = VKGuard.NotNull(logger); // [AP.01]
     }
 
@@ -86,11 +90,10 @@ internal sealed class DefaultEchoSaveStage : IVKPsychePipelineStage // [AP.01]
 
         if (traces.Count > 0)
         {
-            var stopwatch = Stopwatch.StartNew();
+            var startTimestamp = _timeProvider.GetTimestamp();
             var saveResult = await _echoStore.SaveHistoryBatchAsync(traces, cancellationToken).ConfigureAwait(false); // [CS.03]
-            stopwatch.Stop();
 
-            var durationMs = stopwatch.Elapsed.TotalMilliseconds;
+            var durationMs = _timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
             var isSuccess = saveResult is null || saveResult.IsSuccess;
 
             EchoDiagnostics.RecordSave(durationMs, StageName, isSuccess); // [BB.04]

@@ -1,5 +1,6 @@
 using System;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using VK.Blocks.Core.DependencyInjection.Internal;
 
 namespace VK.Blocks.Core;
@@ -119,7 +120,8 @@ public static class VKBlockQueryExtensions
 
     /// <summary>
     /// Attempts to retrieve a registered singleton instance of a service from the collection.
-    /// Only works if the service was registered with a concrete instance (ImplementationInstance).
+    /// Works if the service was registered with a concrete instance (ImplementationInstance),
+    /// or if it is an <see cref="IVKBlockOptions"/> instance stored in <see cref="BlockOptionsRegistry{TOptions}"/> during configuration.
     /// </summary>
     /// <typeparam name="TService">The service type.</typeparam>
     /// <param name="services">The service collection.</param>
@@ -137,6 +139,17 @@ public static class VKBlockQueryExtensions
                 descriptor.ImplementationInstance is TService instance)
             {
                 return instance;
+            }
+        }
+
+        for (int i = 0; i < services.Count; i++)
+        {
+            ServiceDescriptor descriptor = services[i];
+            if (!descriptor.IsKeyedService &&
+                descriptor.ImplementationInstance is IBlockOptionsRegistry<TService> registry &&
+                registry.TryGet(Options.DefaultName, out TService? optionsInstance))
+            {
+                return optionsInstance;
             }
         }
 

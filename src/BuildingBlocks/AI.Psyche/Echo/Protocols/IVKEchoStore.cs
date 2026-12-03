@@ -47,4 +47,11 @@ public interface IVKEchoStore
     Task<VKResult> SaveHistoryBatchAsync(
         IReadOnlyCollection<VKEchoTrace> traces,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Idempotently erases all conversation echo traces for the specified session for compliance erasure.
+    /// </summary>
+    Task<VKResult> DeleteBySessionAsync(
+        VKSessionId sessionId,
+        CancellationToken cancellationToken = default);
 }

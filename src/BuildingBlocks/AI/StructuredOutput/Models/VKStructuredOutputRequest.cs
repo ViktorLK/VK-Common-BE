@@ -12,42 +12,49 @@ public sealed record VKStructuredOutputRequest
     public Type? TargetType { get; init; }
     public string? ContractName { get; init; }
     public string? ContractVersion { get; init; }
+    public VKStructuredOutputMode? PreferredMode { get; init; }
 
     public static VKStructuredOutputRequest ForType<T>(
         string? contractName = null,
-        string? contractVersion = null) where T : class
+        string? contractVersion = null,
+        VKStructuredOutputMode? preferredMode = null) where T : class
         => new()
         {
             TargetType = typeof(T),
             ContractName = contractName,
-            ContractVersion = contractVersion
+            ContractVersion = contractVersion,
+            PreferredMode = preferredMode
         };
 
     public static VKStructuredOutputRequest ForType(
         Type targetType,
         string? contractName = null,
-        string? contractVersion = null)
+        string? contractVersion = null,
+        VKStructuredOutputMode? preferredMode = null)
     {
         VKGuard.NotNull(targetType);
         return new()
         {
             TargetType = targetType,
             ContractName = contractName,
-            ContractVersion = contractVersion
+            ContractVersion = contractVersion,
+            PreferredMode = preferredMode
         };
     }
 
     public static VKStructuredOutputRequest ForContract(
         string contractName,
         string? contractVersion = null,
-        Type? targetType = null)
+        Type? targetType = null,
+        VKStructuredOutputMode? preferredMode = null)
     {
         VKGuard.NotNullOrWhiteSpace(contractName);
         return new()
         {
             ContractName = contractName,
             ContractVersion = contractVersion,
-            TargetType = targetType
+            TargetType = targetType,
+            PreferredMode = preferredMode
         };
     }
 }

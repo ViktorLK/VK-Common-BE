@@ -10,9 +10,8 @@ internal sealed partial class SchemaFeature
 {
     static partial void RegisterFeatureCustom(IServiceCollection services, VKSchemaOptions options)
     {
+        services.TryAddSingleton<IVKSchemaFactory, DefaultSchemaFactory>();
         services.TryAddSingleton<IVKSchemaResolver, DefaultSchemaResolver>();
-        services.TryAddSingleton<IVKSchemaMigrator, DefaultSchemaMigrator>();
-        services.TryAddSingleton<IVKSchemaEvolutionAnalyzer, DefaultSchemaEvolutionAnalyzer>();
     }
 
     static partial void ValidateFeatureCustom(VKSchemaOptions options, System.Collections.Generic.List<string> failures)

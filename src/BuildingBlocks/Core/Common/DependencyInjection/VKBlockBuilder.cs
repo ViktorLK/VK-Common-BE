@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -12,6 +13,7 @@ namespace VK.Blocks.Core;
 /// for specialized builders in other modules (e.g., AuthenticationBlockBuilder) to share 
 /// common <see cref="Services"/> and <see cref="Configuration"/> logic (AP.01).
 /// </remarks>
+[SuppressMessage("VK.Design", "VK0001", Justification = "Base builder class intentionally extensible by BuildingBlock modules and generated builders.")] // [AP.01]
 public class VKBlockBuilder<TMarker>(IServiceCollection services, IConfiguration configuration) : IVKBlockBuilder<TMarker>
 {
     /// <inheritdoc />
