@@ -12,4 +12,4 @@
 - `[2026-12-01]`: Never combine `RegexOptions.NonBacktracking` with lookarounds (`(?!...)`, `(?=...)`, `(?<!...)`, `(?<=...)`); .NET throws `NotSupportedException` at `Regex` construction time (`TypeInitializationException` on static fields).
 
 ## Decided (Working Conventions)
-- `[2026-11-27]` Compile-time Type A rules (`VK0001–VK0006`, `CA1848`, `CA1852`, `CA2007`, `IDE0130`) are enforced via `VK.Tools.Analyzers` + `.editorconfig` (`warning`, hard-blocked by `-warnaserror`); avoid duplicating them as verbose prompt prose.
+- `[2026-11-27]` Compile-time Type A rules (`VK0001–VK0007`, `CA1848`, `CA1852`, `CA2007`, `IDE0130`) are enforced via `VK.Tools.Analyzers` + `.editorconfig` (`warning`, hard-blocked by `-warnaserror`); avoid duplicating them as verbose prompt prose.

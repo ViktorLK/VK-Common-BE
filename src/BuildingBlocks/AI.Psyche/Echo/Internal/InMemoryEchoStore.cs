@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
@@ -9,17 +10,15 @@ namespace VK.Blocks.AI.Psyche.Echo.Internal;
 
 /// <summary>
 /// Basic concrete implementation of <see cref="IVKEchoStore"/>.
-/// Provides a high-performance in-memory backing store for short-term conversation history.
-/// Supports 2-phase retrieval: lightweight metadata projection and ID-based batch fetch.
+/// Provides a bounded, high-performance in-memory backing store for short-term conversation history.
+/// Supports 2-phase retrieval: lightweight metadata projection, ID-based batch fetch, and idempotent erasure.
 /// Follows AP.01 and CS.03.
 /// </summary>
-internal sealed class InMemoryEchoStore : IVKEchoStore
+internal sealed class InMemoryEchoStore(VKEchoOptions? options = null) : IVKEchoStore
 {
+    private readonly VKEchoOptions _options = options ?? new VKEchoOptions();
     private readonly ConcurrentDictionary<VKSessionId, List<VKEchoTrace>> _store = new();
-
-    public InMemoryEchoStore()
-    {
-    }
+    private readonly ConcurrentQueue<VKSessionId> _sessionOrder = new();
 
     public Task<VKResult<IReadOnlyCollection<VKEchoMetadata>>> GetMetadataAsync(
         VKSessionId sessionId,
@@ -123,15 +122,31 @@ internal sealed class InMemoryEchoStore : IVKEchoStore
         return Task.FromResult(VKResult.Success());
     }
 
+    public Task<VKResult> DeleteBySessionAsync(
+        VKSessionId sessionId,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        VKGuard.NotEmptyGuid(sessionId.Value);
+
+        _store.TryRemove(sessionId, out _);
+        return Task.FromResult(VKResult.Success());
+    }
+
     public InMemoryEchoStore Seed(VKSessionId sessionId, VKEchoTrace trace)
     {
         VKGuard.NotEmptyGuid(sessionId.Value);
         VKGuard.NotNull(trace);
 
-        var list = _store.GetOrAdd(sessionId, _ => []);
+        var list = GetOrAddBoundedSession(sessionId);
+        var maxTraces = Math.Max(1, _options.MaxInMemoryTracesPerSession);
         lock (list)
         {
             list.Add(trace);
+            if (list.Count > maxTraces)
+            {
+                list.RemoveRange(0, list.Count - maxTraces);
+            }
         }
 
         return this;
@@ -142,10 +157,15 @@ internal sealed class InMemoryEchoStore : IVKEchoStore
         VKGuard.NotEmptyGuid(sessionId.Value);
         VKGuard.NotNull(echoes);
 
-        var list = _store.GetOrAdd(sessionId, _ => []);
+        var list = GetOrAddBoundedSession(sessionId);
+        var maxTraces = Math.Max(1, _options.MaxInMemoryTracesPerSession);
         lock (list)
         {
             list.AddRange(echoes);
+            if (list.Count > maxTraces)
+            {
+                list.RemoveRange(0, list.Count - maxTraces);
+            }
         }
 
         return this;
@@ -162,7 +182,35 @@ internal sealed class InMemoryEchoStore : IVKEchoStore
     public InMemoryEchoStore Clear()
     {
         _store.Clear();
+        while (_sessionOrder.TryDequeue(out _))
+        {
+        }
 
         return this;
+    }
+
+    private List<VKEchoTrace> GetOrAddBoundedSession(VKSessionId sessionId)
+    {
+        if (_store.TryGetValue(sessionId, out var existing))
+        {
+            return existing;
+        }
+
+        var created = new List<VKEchoTrace>();
+        if (_store.TryAdd(sessionId, created))
+        {
+            _sessionOrder.Enqueue(sessionId);
+            var maxSessions = Math.Max(1, _options.MaxInMemorySessions);
+            while (_store.Count > maxSessions && _sessionOrder.TryDequeue(out var oldestSessionId))
+            {
+                if (oldestSessionId != sessionId)
+                {
+                    _store.TryRemove(oldestSessionId, out _);
+                }
+            }
+            return created;
+        }
+
+        return _store.GetOrAdd(sessionId, _ => []);
     }
 }

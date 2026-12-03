@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -39,7 +38,7 @@ internal sealed class DefaultPsychePipeline : IVKPsychePipeline
     {
         VKGuard.NotNull(request);
 
-        var stopwatch = Stopwatch.StartNew();
+        var startTimestamp = _timeProvider.GetTimestamp();
         var traceId = request.CorrelationId ?? _guidGenerator.Create().ToString();
         var now = _timeProvider.GetUtcNow();
 
@@ -58,7 +57,7 @@ internal sealed class DefaultPsychePipeline : IVKPsychePipeline
 
         var result = await _executor.ExecuteAsync(context, cancellationToken).ConfigureAwait(false);
 
-        var elapsedMs = stopwatch.Elapsed.TotalMilliseconds;
+        var elapsedMs = _timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
 
         if (result.IsFailure)
         {

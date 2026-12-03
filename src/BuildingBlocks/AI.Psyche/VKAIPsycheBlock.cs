@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using VK.Blocks.AI.Psyche.Common.Internal;
@@ -17,5 +18,18 @@ public sealed partial class VKAIPsycheBlock
     {
         builder.Services.TryAddScoped<IVKPsycheModelFactory, DefaultPsycheModelFactory>();
         builder.Services.TryAddScoped<IVKPsycheTokenEvaluator, DefaultPsycheTokenEvaluator>();
+    }
+
+    static partial void ValidateBlockCustom(VKAIPsycheOptions options, List<string> failures)
+    {
+        if (options.MaxContextBudget.HasValue && options.MaxContextBudget.Value <= 0)
+        {
+            failures.Add("MaxContextBudget, if set, must be greater than zero.");
+        }
+
+        if (options.ResponseReservedTokens < 0)
+        {
+            failures.Add("ResponseReservedTokens cannot be negative.");
+        }
     }
 }

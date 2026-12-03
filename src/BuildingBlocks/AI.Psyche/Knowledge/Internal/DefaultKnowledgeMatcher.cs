@@ -13,7 +13,9 @@ namespace VK.Blocks.AI.Psyche.Knowledge.Internal;
 /// </summary>
 internal static class DefaultKnowledgeMatcher
 {
+    private const int MaxCompiledMatchers = 2048;
     private static readonly ConcurrentDictionary<VKKnowledgeId, (int StateHash, Func<string, bool> Matcher)> CompiledMatchers = new();
+    private static readonly ConcurrentQueue<VKKnowledgeId> CompiledMatcherOrder = new();
 
     /// <summary>
     /// Gets the matching delegate for the specified knowledge entry. Caches the compiled closure if not present,
@@ -31,7 +33,24 @@ internal static class DefaultKnowledgeMatcher
         }
 
         var matcher = BuildMatcher(entry);
-        CompiledMatchers[entry.Id] = (currentHash, matcher);
+        var value = (currentHash, matcher);
+
+        if (CompiledMatchers.TryAdd(entry.Id, value))
+        {
+            CompiledMatcherOrder.Enqueue(entry.Id);
+            while (CompiledMatchers.Count > MaxCompiledMatchers && CompiledMatcherOrder.TryDequeue(out var oldestId))
+            {
+                if (oldestId != entry.Id)
+                {
+                    CompiledMatchers.TryRemove(oldestId, out _);
+                }
+            }
+        }
+        else
+        {
+            CompiledMatchers[entry.Id] = value;
+        }
+
         return matcher;
     }
 

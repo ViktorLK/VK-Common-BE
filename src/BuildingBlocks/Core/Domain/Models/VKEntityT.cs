@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 
 namespace VK.Blocks.Core;
 
@@ -16,6 +17,7 @@ public abstract class VKEntity<TId> where TId : notnull
     /// Initialized with default! to support ORM parameterless constructor requirements (AP.01 Exception).
     /// Guaranteed to be non-null after hydration or explicit constructor initialization.
     /// </remarks>
+    [SuppressMessage("VK.Design", "VK0006", Justification = "ORM parameterless constructor hydration exception per AP.01.")] // [AP.01]
     public TId Id { get; init; } = default!;
 
     /// <summary>

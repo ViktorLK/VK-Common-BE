@@ -37,7 +37,7 @@ public static class VKPsychePipelineScheduler
     /// </summary>
     public static class Middleware
     {
-        public const int EidosContract = 500;
+        public const int ResponseMaterialization = 500;
         public const int ContentSafety = 800;
     }
 

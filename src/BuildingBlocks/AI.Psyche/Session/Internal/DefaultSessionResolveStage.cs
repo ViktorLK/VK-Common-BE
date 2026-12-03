@@ -1,4 +1,4 @@
-using System.Diagnostics;
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -9,7 +9,7 @@ namespace VK.Blocks.AI.Psyche.Session.Internal;
 
 /// <summary>
 /// Pipeline stage responsible for resolving and attaching <see cref="VKSessionThread"/> metadata before prompt weaving.
-/// Follows AP.01 (sealed class default), CS.01, CS.03, BB.04, and OR.01.
+/// Follows AP.01 (sealed class default), CS.01, CS.03, CS.06, BB.04, and OR.01.
 /// </summary>
 [VKTrace("psyche.stage.session_resolve")]
 internal sealed class DefaultSessionResolveStage : IVKPsychePipelineStage
@@ -19,15 +19,18 @@ internal sealed class DefaultSessionResolveStage : IVKPsychePipelineStage
 
     private readonly VKSessionOptions _options;
     private readonly IVKPsycheSessionRepository _sessionRepository;
+    private readonly TimeProvider _timeProvider;
     private readonly ILogger<DefaultSessionResolveStage> _logger;
 
     public DefaultSessionResolveStage(
         VKSessionOptions options,
         IVKPsycheSessionRepository sessionRepository,
+        TimeProvider timeProvider,
         ILogger<DefaultSessionResolveStage> logger)
     {
         _options = VKGuard.NotNull(options);
         _sessionRepository = VKGuard.NotNull(sessionRepository);
+        _timeProvider = VKGuard.NotNull(timeProvider);
         _logger = VKGuard.NotNull(logger);
     }
 
@@ -45,10 +48,9 @@ internal sealed class DefaultSessionResolveStage : IVKPsychePipelineStage
             return VKResult.Success();
         }
 
-        var stopwatch = Stopwatch.StartNew();
+        var startTimestamp = _timeProvider.GetTimestamp();
         var resolveResult = await _sessionRepository.FindByIdAsync(context.Request.SessionId, cancellationToken).ConfigureAwait(false); // [CS.03]
-        stopwatch.Stop();
-        var durationMs = stopwatch.Elapsed.TotalMilliseconds;
+        var durationMs = _timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
 
         // 2. [AP.06 / CS.01] Fail-Fast when explicit identifier lookup fails
         if (resolveResult.IsFailure)

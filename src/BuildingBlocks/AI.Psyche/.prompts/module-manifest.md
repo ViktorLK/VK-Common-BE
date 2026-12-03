@@ -1,26 +1,35 @@
-﻿<manifest id="ai-psyche-manifest" layer="Tier 2 — Domain Capability" scope="building-blocks/ai-psyche" requires="CS.01, CS.03, CS.04, AP.01, AP.05, OR.03">
+<manifest requires="CS.01, CS.03, CS.04, CS.06, CS.07, OR.01, AP.01, AP.02, AP.03, AP.05, AP.06, BB.01, BB.02, BB.03, BB.04, BB.05, BB.06, BB.07" allowed="VK.Blocks.Core, VK.Blocks.AI, Microsoft.Extensions.DependencyInjection.Abstractions, Microsoft.Extensions.Logging.Abstractions, Microsoft.Extensions.Options" forbidden="VK.Blocks.AI.Psyche.EFCore, VK.Blocks.AI.Cortex, VK.Blocks.AI.Afferent, VK.Blocks.AI.Efferent, VK.Blocks.AI.Eidos, VK.Blocks.AI.Corpus, VK.Blocks.AI.Engram, VK.Blocks.AI.MEAI*, VK.Blocks.AI.Synapse, VK.Blocks.AI.AgentFramework, Microsoft.EntityFrameworkCore*, StackExchange.Redis*, Microsoft.Extensions.AI*, Microsoft.Agents.AI*, OpenAI*, Azure*, Ollama*, Mscc.*">
 
-# VK.Blocks AI.Psyche Manifest (Layer 3)
+# VK.Blocks AI.Psyche Manifest
 
-High-performance prompt orchestration and onion-middleware execution pipeline for agentic workflows.
+Minimal runnable dialogue prompt orchestration runtime owning prompt assembly, prompt-window history pruning, prompt budget enforcement, short-term history (`Echo`) and session thread (`Session`) domain models/ports, persona/directive/pattern/profile models/ports, and zero-vector-DB keyword/rule knowledge matching; delegates model execution, durable persistence, business context resolution, session-boundary lifecycle fan-out, enterprise RAG, and long-term memory to owning modules.
 
-## Architectural Boundaries
+## 1. Ownership
+- **Owns**: OWN-PROMPT-ASSEMBLY, OWN-PROMPT-HISTORY, OWN-PROMPT-BUDGET, OWN-HISTORY-MODEL, OWN-SESSION-MODEL, OWN-PERSONA-DIRECTIVE, OWN-KEYWORD-KNOWLEDGE
+- **Delegates**: OWN-PORT-CONTRACT → AI, OWN-PORT-ERRORS → AI, OWN-CATALOG → AI, OWN-TOKEN-COUNT → AI, OWN-MODEL-CALL → AI.MEAI, OWN-HISTORY-PERSIST → Host, OWN-CONTEXT-RESOLUTION → Host, OWN-SESSION-LIFECYCLE → AI.Cortex, OWN-STATIC-KNOWLEDGE → AI.Corpus, OWN-RECALL → AI.Engram, OWN-RUN-CONTEXT-REDUCTION → AI.AgentFramework, OWN-MEMORY-COMPRESSION → AI.Engram
 
-### 1. Zero-Infrastructure Defaults
-- All stores (Persona, Echo, etc.) MUST provide InMemory implementations as defaults.
-- Pipeline context is highly stateful and concurrently modified — thread-safe mutations are MANDATORY.
+## 2. Boundaries
+- **Non-goals**: Concrete LLM invocation and provider translation (`AI.MEAI`), durable EF Core / SQL / Redis persistence (`AI.Psyche.EFCore` / `Host`), business permission/default resolution (`Host`), cross-module session-end fan-out (`AI.Cortex`), vector RAG and approval governance (`AI.Corpus`), long-term derived memory and L1-L3 compression (`AI.Engram`), and agent-run context reduction (`AI.AgentFramework`).
+- **Extensible Pipeline Core**: Executes deterministic parallel-group Before/After stages, Onion middlewares, and Weaving tasks via `VK.Blocks.AI` ports (`IVKChatEngine`, `IVKTokenCounter`, `IVKAIModelCatalog`) without referencing downstream extensions or concrete ORM adapters.
 
-### 2. Compiled Expression Trees
-- Knowledge matching rules MUST be compiled into expression trees and cached to minimize CPU/GC overhead.
-- All Regex instances MUST specify strict match timeouts to mitigate ReDoS.
+## 3. Public Surface
+- Pipeline orchestration contracts (`IVKPsychePipeline`, `IVKPsychePipelineStage`, `IVKPsycheMiddleware`, `IVKWeavingPipelineTask`, `VKPsycheContext`, `VKPsycheRequest`, `VKPsycheResponse`) and `VKPsychePipelineScheduler` stage ordering registry.
+- Domain models, typed IDs, renderers, and repository/store ports for `Echo` (`IVKEchoStore`, `VKEchoTrace`, `VKEchoMetadata`), `Session` (`IVKPsycheSessionRepository`, `VKSessionThread`), `Persona`, `Directive`, `Pattern`, `Profile`, and zero-vector-DB `Knowledge` (`IVKPsycheKnowledgeRepository`, `VKKnowledgeEntry`).
+- Deterministic factory (`IVKPsycheModelFactory`), token evaluator (`IVKPsycheTokenEvaluator`), XML prompt builder (`VKPromptXmlBuilder`), and hierarchical feature/request-args options (`VKAIPsycheOptions`, `VKEchoOptions`, `VKWeavingOptions`, `VKKnowledgeOptions`, `VKSessionOptions`, `VKPersonaOptions`, `VKDirectiveOptions`, `VKPatternOptions`, `VKProfileOptions`, `VKPipelineOptions`).
 
-### 3. Parallel Stage Execution
-- Stages with matching parallel group indices run concurrently. Deterministic task ordering MUST be enforced to prevent layout instability during prompt assembly.
+## 4. Defaults & Overrides
+- Co-locates bounded `InMemory` defaults for `Echo`, `Session`, `Persona`, `Directive`, `Pattern`, `Profile`, and `Knowledge` registered idempotently via `TryAdd` (`ARCH-05`, `AP.02`).
+- `AI.Psyche.EFCore` (optional official preset) or `Host` implementations replace default stores deterministically via DI without registration-order sensitivity. Domain aggregate `Rehydrate(...)` factories remain `internal` to protect domain invariants, with compile-time `InternalsVisibleTo` granted solely to the sibling official persistence adapter `VK.Blocks.AI.Psyche.EFCore`.
 
-### 4. Token-Aware History Pruning
-- Conversation history MUST enforce dual budget limits (turn count + token capacity). Eviction prunes oldest turns dynamically — no exceptions thrown.
-
-### 5. Onion Middleware
-- Chat engine interceptions MUST follow the Onion Middleware Pattern. Custom middleware MUST register via `TryAddEnumerable`.
+## 5. Invariants
+- **PSY-01** MUST remain 100% free of ORM packages, vendor AI SDKs, and peer AI BuildingBlock references (`ARCH-01`), keeping `Rehydrate(...)` factories `internal` (`ARCH-07`) with `InternalsVisibleTo` restricted strictly to `VK.Blocks.AI.Psyche.EFCore` (never creating a reverse project dependency).
+- **PSY-02** MUST execute parallel-group pipeline stages and prompt weaving deterministically using thread-safe immutable segment/echo containers (`OWN-PROMPT-ASSEMBLY`).
+- **PSY-03** MUST enforce `OWN-PROMPT-BUDGET` using `IVKTokenCounter` and `IVKAIModelCatalog` (`ContextWindowSize`), failing closed with typed `VKResult` errors when fixed non-history segments plus `MinRetainedTurns` exceed the available prompt budget.
+- **PSY-04** MUST scope `OWN-PROMPT-HISTORY` strictly to single-prompt window selection (distinct from `OWN-RUN-CONTEXT-REDUCTION` and `OWN-MEMORY-COMPRESSION`), supporting two-phase metadata retrieval, `Continuous` ancestry tracing, and `Fork` cutoffs while skipping persistence under `WeaveOnly` or `IsSandbox`.
+- **PSY-05** MUST require `IVKEchoStore` (`OWN-HISTORY-MODEL`) to support idempotent session-level physical erasure (`DeleteBySessionAsync`) for `OWN-CROSS-STORE-ERASURE`.
+- **PSY-06** MUST keep `OWN-KEYWORD-KNOWLEDGE` free of vector store dependencies, enforce strict regex match timeouts (`<= 100ms`), and bound compiled matcher caches.
+- **PSY-07** MUST bound all default in-memory stores and caches (`DNA-05`) and register all block/feature services idempotently via `TryAdd` (`ARCH-05`, `AP.02`).
+- **PSY-08** MUST obtain all timestamps, durations, and identifiers via injected `TimeProvider` and `IVKGuidGenerator` (`CS.06`, `DNA-01`); direct `Stopwatch.StartNew()` wall-clock timing is prohibited.
+- **PSY-09** MUST emit all logs and metrics via `[VKBlockDiagnostics<VKAIPsycheBlock>]` and `[LoggerMessage]` (`OR.01`), excluding raw prompt/message text from logs and high-cardinality tags from metrics (`AIB-08`).
 
 </manifest>

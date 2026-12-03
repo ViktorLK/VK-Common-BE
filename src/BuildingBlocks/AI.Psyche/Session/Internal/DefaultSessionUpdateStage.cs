@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -10,7 +9,7 @@ namespace VK.Blocks.AI.Psyche.Session.Internal;
 
 /// <summary>
 /// Pipeline stage running in the After phase to update session metrics (TurnCount, LastActivityAt) after successful execution.
-/// Follows AP.01 (sealed class default), CS.01, CS.03, BB.04, and OR.01.
+/// Follows AP.01 (sealed class default), CS.01, CS.03, CS.06, BB.04, and OR.01.
 /// </summary>
 [VKTrace("psyche.stage.session_update")]
 internal sealed class DefaultSessionUpdateStage : IVKPsychePipelineStage
@@ -62,10 +61,9 @@ internal sealed class DefaultSessionUpdateStage : IVKPsychePipelineStage
             return incResult;
         }
 
-        var stopwatch = Stopwatch.StartNew();
+        var startTimestamp = _timeProvider.GetTimestamp();
         var saveResult = await _sessionRepository.UpdateAsync(session, cancellationToken).ConfigureAwait(false); // [CS.03]
-        stopwatch.Stop();
-        var durationMs = stopwatch.Elapsed.TotalMilliseconds;
+        var durationMs = _timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
 
         var isSuccess = saveResult.IsSuccess;
         SessionDiagnostics.RecordSessionUpdate(durationMs, StageName, isSuccess); // [BB.04]

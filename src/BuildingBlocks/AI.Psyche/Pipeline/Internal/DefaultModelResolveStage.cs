@@ -2,7 +2,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using VK.Blocks.AI.Psyche.Pipeline.Diagnostics.Internal;
 using VK.Blocks.Core;
 
@@ -39,8 +38,7 @@ internal sealed class DefaultModelResolveStage : IVKPsychePipelineStage
         cancellationToken.ThrowIfCancellationRequested(); // [CS.03]
 
         // 1. Resolve ambient chat options (fallback if not explicitly passed in request args)
-        var chatOptions = context.Services.GetService<VKChatOptions>()
-            ?? context.Services.GetService<IOptions<VKChatOptions>>()?.Value; // [CS.07] Documented fallback to optional ambient options
+        var chatOptions = context.Services.GetService<VKChatOptions>(); // [CS.07] Documented fallback to optional ambient options
 
         // 2. Resolve Provider first, then ModelId
         var chatArgs = context.Args<VKChatArgs>();
@@ -87,10 +85,8 @@ internal sealed class DefaultModelResolveStage : IVKPsychePipelineStage
 
     private static void ResolveTokenBudget(VKPsycheContext context, int? modelContextWindowSize)
     {
-        var psycheOptions = context.Services.GetService<VKAIPsycheOptions>()
-            ?? context.Services.GetService<IOptions<VKAIPsycheOptions>>()?.Value;
-        var weavingOptions = context.Services.GetService<VKWeavingOptions>()
-            ?? context.Services.GetService<IOptions<VKWeavingOptions>>()?.Value;
+        var psycheOptions = context.Services.GetService<VKAIPsycheOptions>();
+        var weavingOptions = context.Services.GetService<VKWeavingOptions>();
         var weavingArgs = context.Args<VKWeavingArgs>();
 
         var configuredTotal = weavingArgs?.MaxContextBudget

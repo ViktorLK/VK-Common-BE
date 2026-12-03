@@ -1,5 +1,5 @@
+using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -12,13 +12,16 @@ namespace VK.Blocks.AI.Psyche.Weaving.Internal;
 internal sealed class DefaultWeavingStage : IVKPsychePipelineStage
 {
     private readonly IEnumerable<IVKWeavingPipelineTask> _tasks;
+    private readonly TimeProvider _timeProvider;
     private readonly ILogger<DefaultWeavingStage> _logger;
 
     public DefaultWeavingStage(
         IEnumerable<IVKWeavingPipelineTask> tasks,
+        TimeProvider timeProvider,
         ILogger<DefaultWeavingStage> logger)
     {
         _tasks = VKGuard.NotNull(tasks);
+        _timeProvider = VKGuard.NotNull(timeProvider);
         _logger = VKGuard.NotNull(logger);
     }
 
@@ -39,7 +42,7 @@ internal sealed class DefaultWeavingStage : IVKPsychePipelineStage
             return VKResult.Failure(VKPipelineErrors.Aborted); // [CS.01]
         }
 
-        var stopwatch = Stopwatch.StartNew();
+        var startTimestamp = _timeProvider.GetTimestamp();
 
         var runResult = await VKPipelineRunner.ExecuteComponentsAsync(
             _tasks,
@@ -51,14 +54,14 @@ internal sealed class DefaultWeavingStage : IVKPsychePipelineStage
 
         if (runResult.IsFailure)
         {
-            WeavingDiagnostics.RecordWeaving(stopwatch.Elapsed.TotalMilliseconds, "Weaving", false);
+            WeavingDiagnostics.RecordWeaving(_timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds, "Weaving", false);
             return runResult; // [CS.01]
         }
 
         if (context.ResponseBuilder.Messages.Count == 0)
         {
             _logger.WeavingEmptyActive(context.Request.SessionId);
-            WeavingDiagnostics.RecordWeaving(stopwatch.Elapsed.TotalMilliseconds, "Weaving", false);
+            WeavingDiagnostics.RecordWeaving(_timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds, "Weaving", false);
             return VKResult.Failure(VKWeavingErrors.NoTapestry); // [CS.01]
         }
 
@@ -68,7 +71,7 @@ internal sealed class DefaultWeavingStage : IVKPsychePipelineStage
         var assembledTokens = context.ResponseBuilder.TotalEstimatedTokens;
 
         WeavingDiagnostics.RecordTokensAssembled(assembledTokens, "Weaving");
-        WeavingDiagnostics.RecordWeaving(stopwatch.Elapsed.TotalMilliseconds, "Weaving", true);
+        WeavingDiagnostics.RecordWeaving(_timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds, "Weaving", true);
 
         if (context.IsWeaveOnly)
         {

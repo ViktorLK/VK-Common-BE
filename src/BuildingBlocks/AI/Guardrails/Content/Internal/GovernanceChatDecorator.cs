@@ -4,7 +4,6 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using VK.Blocks.AI.Guardrails.Diagnostics.Internal;
 using VK.Blocks.Core;
 
@@ -17,13 +16,13 @@ internal sealed class GovernanceChatDecorator : IVKChatEngine
 {
     private readonly IVKChatEngine _inner;
     private readonly IVKModerationEngine _moderator;
-    private readonly IOptions<VKContentOptions> _options;
+    private readonly VKContentOptions _options;
     private readonly ILogger<GovernanceChatDecorator> _logger;
 
     public GovernanceChatDecorator(
         IVKChatEngine inner,
         IVKModerationEngine moderator,
-        IOptions<VKContentOptions> options,
+        VKContentOptions options,
         ILogger<GovernanceChatDecorator> logger)
     {
         _inner = VKGuard.NotNull(inner);
@@ -37,7 +36,7 @@ internal sealed class GovernanceChatDecorator : IVKChatEngine
         VKChatArgs? args = null,
         CancellationToken cancellationToken = default)
     {
-        if (_options.Value.EnableContentFilter != true)
+        if (_options.EnableContentFilter != true)
         {
             return await _inner.SendAsync(history, args, cancellationToken).ConfigureAwait(false);
         }
@@ -90,7 +89,7 @@ internal sealed class GovernanceChatDecorator : IVKChatEngine
         VKChatArgs? args = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        if (_options.Value.EnableContentFilter != true)
+        if (_options.EnableContentFilter != true)
         {
             await foreach (var chunk in _inner.SendStreamingAsync(history, args, cancellationToken).ConfigureAwait(false))
             {

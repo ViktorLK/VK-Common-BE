@@ -67,7 +67,8 @@ trigger: manual
 <rule id="AP.04" type="B" name="Configuration Policy (Zero-Reflection)">
 - **Strict Contracts**: ALL building block Options classes MUST implement `IVKBlockOptions` to support the zero-reflection pattern.
 - **Immutability**: Configuration objects MUST be immutable after initialization.
-- **Dual-Registration**: The framework MUST maintain an **Idempotent Dual-Registration Pattern** (IOptions + Singleton) to allow synchronous access to options during startup.
+- **Dual-Registration & Factory Delegation**: The framework MUST maintain an **Idempotent Dual-Registration Pattern** backed by `BlockOptionsRegistry<TOptions>` / `IBlockOptionsRegistry<TOptions>` for synchronous configuration-time lookup, while delegating direct `TOptions` (and keyed `[FromKeyedServices]` `TOptions`) resolution to `IOptions<TOptions>.Value` / `IOptionsMonitor<TOptions>.Get(key)` -> `BlockOptionsFactory<TOptions>.Create()` so all `IValidateOptions<TOptions>` validators execute.
+- **Direct Injection Mandate**: BuildingBlock services MUST inject `VKXxxOptions` directly (or `[FromKeyedServices("key")] VKXxxOptions` for keyed options) instead of `IOptions<VKXxxOptions>` or `IOptionsSnapshot<VKXxxOptions>`. `IOptionsMonitor<T>` is reserved exclusively for dynamic named/keyed multi-instance lookups or external framework base classes (e.g., `AuthenticationHandler<T>`).
 - **Implementation Delegation**: Follow **BB.05**.
 </rule>
 

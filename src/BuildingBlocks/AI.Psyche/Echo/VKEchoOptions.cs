@@ -75,4 +75,16 @@ public sealed partial record VKEchoOptions : IVKToggleableBlockOptions
     /// Default is true.
     /// </summary>
     public bool AutoSaveHistory { get; init; } = true;
+
+    /// <summary>
+    /// Gets or sets the maximum number of sessions retained in the default in-memory echo store before FIFO eviction.
+    /// Default is 1024.
+    /// </summary>
+    public int MaxInMemorySessions { get; init; } = 1024;
+
+    /// <summary>
+    /// Gets or sets the maximum number of echo traces retained per session in the default in-memory echo store.
+    /// Default is 512.
+    /// </summary>
+    public int MaxInMemoryTracesPerSession { get; init; } = 512;
 }

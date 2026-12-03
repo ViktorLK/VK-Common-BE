@@ -13,7 +13,7 @@ public sealed partial record VKWeavingOptions : IVKBlockOptions
 {
     /// <summary>
     /// Gets the optional maximum context token budget.
-    /// If null (default), dynamically uses the physical ContextWindowSize from <see cref="IVKVKAIModelCatalog"/>.
+    /// If null (default), dynamically uses the physical ContextWindowSize from <see cref="IVKAIModelCatalog"/>.
     /// </summary>
     public int? MaxContextBudget { get; init; } = null;
 

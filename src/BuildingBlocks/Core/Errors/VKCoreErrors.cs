@@ -34,6 +34,10 @@ public static class VKCoreErrors
         public static readonly VKError OperationCancelled = VKError.Failure(
             "Core.Infrastructure.OperationCancelled",
             "The operation was cancelled.");
+
+        public static readonly VKError ProviderNotConfigured = VKError.Failure(
+            "Core.Infrastructure.ProviderNotConfigured",
+            "No concrete provider is configured; the no-op fallback is active.");
     }
 
     public static class Concurrency
