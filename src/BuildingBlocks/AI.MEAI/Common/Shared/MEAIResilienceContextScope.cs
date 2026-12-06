@@ -18,6 +18,7 @@ internal sealed class MEAIResilienceContextScope : IDisposable
     private readonly MEAIResilienceContextScope? _parent;
     private readonly bool _restoresParentOnDispose;
     private bool _disposed;
+    private bool _outcomeUnknown;
 
     /// <summary>
     /// Initializes a new standalone <see cref="MEAIResilienceContextScope"/> instance without binding it to the current async flow.
@@ -130,7 +131,22 @@ internal sealed class MEAIResilienceContextScope : IDisposable
     }
 
     /// <summary>
+    /// Gets a value indicating whether an <see cref="VKAIFailureDisposition.OutcomeUnknown"/> failure has been observed in this attempt.
+    /// </summary>
+    public bool IsOutcomeUnknown
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _outcomeUnknown;
+            }
+        }
+    }
+
+    /// <summary>
     /// Clears captured per-attempt HTTP failure diagnostics before starting a new transport attempt.
+    /// Preserves sticky <see cref="VKAIFailureDisposition.OutcomeUnknown"/> within the attempt.
     /// </summary>
     public void ResetAttemptDiagnostics()
     {
@@ -138,7 +154,7 @@ internal sealed class MEAIResilienceContextScope : IDisposable
         {
             HttpStatusCode = null;
             RetryAfter = null;
-            FailureDisposition = VKAIFailureDisposition.None;
+            FailureDisposition = _outcomeUnknown ? VKAIFailureDisposition.OutcomeUnknown : VKAIFailureDisposition.None;
         }
     }
 
@@ -151,7 +167,12 @@ internal sealed class MEAIResilienceContextScope : IDisposable
         {
             HttpStatusCode = statusCode;
             RetryAfter = retryAfter is { } ra && ra > TimeSpan.Zero ? ra : null;
-            FailureDisposition = disposition;
+            if (disposition == VKAIFailureDisposition.OutcomeUnknown)
+            {
+                _outcomeUnknown = true;
+            }
+
+            FailureDisposition = _outcomeUnknown ? VKAIFailureDisposition.OutcomeUnknown : disposition;
         }
     }
 

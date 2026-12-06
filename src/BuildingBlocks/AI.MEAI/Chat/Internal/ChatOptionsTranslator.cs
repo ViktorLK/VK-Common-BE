@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
@@ -14,9 +13,10 @@ namespace VK.Blocks.AI.MEAI.Chat.Internal;
 /// </summary>
 internal static class ChatOptionsTranslator
 {
-    private const int MaxSchemaCacheEntries = 1024;
-    private static readonly ConcurrentDictionary<string, JsonElement> SchemaCache = new(StringComparer.Ordinal);
-    private static readonly ConcurrentQueue<string> SchemaCacheOrder = new();
+    internal const string RawResponseSchemaProperty = "vk.rawResponseSchema";
+    internal const string ResponseSchemaProviderProperty = "vk.responseSchemaProvider";
+    internal const string RoutingProfileProperty = "vk.routingProfile";
+    internal const string EstimatedTokensProperty = "vk.estimatedTokens";
 
     public static ChatOptions? Translate(
         VKChatArgs? args,
@@ -24,9 +24,27 @@ internal static class ChatOptionsTranslator
         VKAIMEAIOptions? extensionsOptions,
         IEnumerable<IVKAtomicTool> registeredTools,
         IEnumerable<IVKAtomicToolFilter> toolFilters,
-        IEnumerable<IVKMEAIProviderAdapter>? providerAdapters = null)
+        IEnumerable<IVKMEAIProviderAdapter>? providerAdapters = null,
+        ResponseSchemaCache? schemaCache = null,
+        IVKAtomicToolApprovalHandler? approvalHandler = null,
+        int? maxResultLength = null,
+        VKAtomicToolContext? toolContext = null)
     {
-        if (args is null && defaultChat is null)
+        var enabledTools = extensionsOptions?.ChainSettings.EnabledTools;
+        var explicitTools = (args?.Tools is { Count: > 0 })
+            ? args.Tools
+            : defaultChat?.Tools;
+
+        var toolsToInclude = AtomicToolAdapter.AdaptTools(
+            explicitTools,
+            registeredTools,
+            enabledTools,
+            context: toolContext,
+            filters: toolFilters,
+            approvalHandler: approvalHandler,
+            maxResultLength: maxResultLength);
+
+        if (args is null && defaultChat is null && toolsToInclude.Count == 0)
         {
             return null;
         }
@@ -54,17 +72,6 @@ internal static class ChatOptionsTranslator
         {
             options.StopSequences = stopSequences.ToList();
         }
-
-        var enabledTools = extensionsOptions?.ChainSettings.EnabledTools;
-        var explicitTools = (args?.Tools is { Count: > 0 })
-            ? args.Tools
-            : defaultChat?.Tools;
-
-        var toolsToInclude = AtomicToolAdapter.AdaptTools(
-            explicitTools,
-            registeredTools,
-            enabledTools,
-            filters: toolFilters);
 
         if (toolsToInclude.Count > 0)
         {
@@ -99,8 +106,17 @@ internal static class ChatOptionsTranslator
         if (!string.IsNullOrWhiteSpace(args?.ResponseSchema))
         {
             var effectiveProvider = ResolveEffectiveProvider(provider, rawModelId, extensionsOptions);
-            var cachedSchema = GetOrTranslateSchema(args.ResponseSchema, effectiveProvider, providerAdapters);
+            var cachedSchema = schemaCache is not null
+                ? schemaCache.GetOrTranslate(args.ResponseSchema, effectiveProvider, providerAdapters)
+                : ResponseSchemaCache.TranslateUncached(args.ResponseSchema, effectiveProvider, providerAdapters);
             options.ResponseFormat = ChatResponseFormat.ForJsonSchema(cachedSchema);
+
+            options.AdditionalProperties ??= new AdditionalPropertiesDictionary();
+            options.AdditionalProperties[RawResponseSchemaProperty] = args.ResponseSchema;
+            if (effectiveProvider.HasValue)
+            {
+                options.AdditionalProperties[ResponseSchemaProviderProperty] = effectiveProvider.Value;
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(args?.TurnId))
@@ -116,6 +132,30 @@ internal static class ChatOptionsTranslator
         {
             options.AdditionalProperties ??= new AdditionalPropertiesDictionary();
             options.AdditionalProperties["AffinityKey"] = affinityKey;
+        }
+
+        if (args?.ScopeKey is { } scopeKey)
+        {
+            options.AdditionalProperties ??= new AdditionalPropertiesDictionary();
+            options.AdditionalProperties["ScopeKey"] = scopeKey;
+        }
+
+        if (args?.CorrelationTags is not null)
+        {
+            options.AdditionalProperties ??= new AdditionalPropertiesDictionary();
+            options.AdditionalProperties["CorrelationTags"] = args.CorrelationTags;
+        }
+
+        if (!string.IsNullOrWhiteSpace(args?.RoutingProfile))
+        {
+            options.AdditionalProperties ??= new AdditionalPropertiesDictionary();
+            options.AdditionalProperties[RoutingProfileProperty] = args.RoutingProfile;
+        }
+
+        if (args?.EstimatedContextTokens is > 0 and int estimatedTokens)
+        {
+            options.AdditionalProperties ??= new AdditionalPropertiesDictionary();
+            options.AdditionalProperties[EstimatedTokensProperty] = estimatedTokens;
         }
 
         return options;
@@ -137,7 +177,7 @@ internal static class ChatOptionsTranslator
         return providerSettings.ResolveModelOrDeployment(modelId) ?? modelId;
     }
 
-    private static VKAIProviderType? ResolveEffectiveProvider(
+    internal static VKAIProviderType? ResolveEffectiveProvider(
         VKAIProviderType? explicitProvider,
         string? rawModelId,
         VKAIMEAIOptions? extensionsOptions)
@@ -153,39 +193,5 @@ internal static class ChatOptionsTranslator
         }
 
         return VKAIModelIds.ResolveProvider(rawModelId);
-    }
-
-    private static JsonElement GetOrTranslateSchema(
-        string rawSchema,
-        VKAIProviderType? effectiveProvider,
-        IEnumerable<IVKMEAIProviderAdapter>? providerAdapters)
-    {
-        var cacheKey = $"{effectiveProvider?.ToString() ?? "Default"}:{rawSchema}";
-        if (SchemaCache.TryGetValue(cacheKey, out var cached))
-        {
-            return cached;
-        }
-
-        var adapter = effectiveProvider.HasValue
-            ? providerAdapters?.FirstOrDefault(a => a.Provider == effectiveProvider.Value)
-            : null;
-        var translated = adapter?.TranslateResponseSchema(rawSchema) ?? rawSchema;
-
-        using var doc = JsonDocument.Parse(translated);
-        var cloned = doc.RootElement.Clone();
-
-        if (SchemaCache.TryAdd(cacheKey, cloned))
-        {
-            SchemaCacheOrder.Enqueue(cacheKey);
-            while (SchemaCache.Count > MaxSchemaCacheEntries && SchemaCacheOrder.TryDequeue(out var oldestKey))
-            {
-                if (!string.Equals(oldestKey, cacheKey, StringComparison.Ordinal))
-                {
-                    SchemaCache.TryRemove(oldestKey, out _);
-                }
-            }
-        }
-
-        return SchemaCache.TryGetValue(cacheKey, out var finalValue) ? finalValue : cloned;
     }
 }

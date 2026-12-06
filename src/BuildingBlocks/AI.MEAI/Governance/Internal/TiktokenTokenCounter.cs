@@ -1,7 +1,7 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using Microsoft.ML.Tokenizers;
+using VK.Blocks.AI.MEAI.Common.Shared;
 using VK.Blocks.Core;
 
 namespace VK.Blocks.AI.MEAI.Governance.Internal;
@@ -12,7 +12,21 @@ namespace VK.Blocks.AI.MEAI.Governance.Internal;
 /// </summary>
 internal sealed class TiktokenTokenCounter : IVKTokenCounter, IVKTokenizer
 {
-    private readonly ConcurrentDictionary<string, TiktokenTokenizer> _cache = new(StringComparer.OrdinalIgnoreCase);
+    private const int MaxCachedModels = 128;
+
+    private static readonly Lazy<TiktokenTokenizer> s_fallbackTokenizer = new(static () =>
+    {
+        try
+        {
+            return TiktokenTokenizer.CreateForEncoding("o200k_base");
+        }
+        catch
+        {
+            return TiktokenTokenizer.CreateForEncoding("cl100k_base");
+        }
+    });
+
+    private readonly BoundedLruCache<string, TiktokenTokenizer> _cache = new(MaxCachedModels, StringComparer.OrdinalIgnoreCase);
 
     public int CountTokens(string text, string? modelId = null)
     {
@@ -53,24 +67,23 @@ internal sealed class TiktokenTokenCounter : IVKTokenCounter, IVKTokenizer
     {
         var targetModel = string.IsNullOrWhiteSpace(modelId) ? "gpt-4o" : modelId;
 
-        return _cache.GetOrAdd(targetModel, static key =>
+        if (_cache.TryGetValue(targetModel, out var cached))
         {
-            try
-            {
-                return TiktokenTokenizer.CreateForModel(key);
-            }
-            catch (ArgumentException)
-            {
-                // Fall back to o200k_base or cl100k_base for non-OpenAI or unrecognized model IDs
-                try
-                {
-                    return TiktokenTokenizer.CreateForEncoding("o200k_base");
-                }
-                catch
-                {
-                    return TiktokenTokenizer.CreateForEncoding("cl100k_base");
-                }
-            }
-        });
+            return cached;
+        }
+
+        TiktokenTokenizer tokenizer;
+        try
+        {
+            tokenizer = TiktokenTokenizer.CreateForModel(targetModel);
+        }
+        catch (ArgumentException)
+        {
+            // Share a single fallback encoding instance so unknown modelIds never allocate duplicate tokenizers.
+            tokenizer = s_fallbackTokenizer.Value;
+        }
+
+        _cache.TryAdd(targetModel, tokenizer, out var finalTokenizer);
+        return finalTokenizer;
     }
 }

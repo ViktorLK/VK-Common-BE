@@ -72,8 +72,14 @@ internal static class AIMEAIErrorMapper
     public static VKResult<T> MapToResult<T>(
         Exception exception,
         IEnumerable<IVKMEAIProviderAdapter>? providerAdapters = null)
+        => MapToResult<T>(exception, TimeProvider.System, providerAdapters);
+
+    public static VKResult<T> MapToResult<T>(
+        Exception exception,
+        TimeProvider timeProvider,
+        IEnumerable<IVKMEAIProviderAdapter>? providerAdapters = null)
     {
-        VKError error = Map(exception, TimeProvider.System, providerAdapters);
+        VKError error = Map(exception, timeProvider, providerAdapters);
         return VKResult.Failure<T>(error);
     }
 
@@ -90,7 +96,8 @@ internal static class AIMEAIErrorMapper
             (int)HttpStatusCode.TooManyRequests => VKAIErrors.RateLimited(AIMEAIRetryAfterHelper.Extract(exception, timeProvider, providerAdapters)),
             (int)HttpStatusCode.RequestTimeout => VKAIErrors.Timeout,
             (int)HttpStatusCode.NotFound => VKAIErrors.InvalidModel,
-            (int)HttpStatusCode.BadRequest => VKAIErrors.InvalidRequest(exception.Message),
+            (int)HttpStatusCode.BadRequest => VKAIErrors.InvalidRequest("The AI provider rejected the request as invalid."),
+            (int)HttpStatusCode.GatewayTimeout => VKAIErrors.OutcomeUnknown,
             >= (int)HttpStatusCode.InternalServerError => VKAIErrors.ServiceUnavailable,
             _ => defaultFallback
         };

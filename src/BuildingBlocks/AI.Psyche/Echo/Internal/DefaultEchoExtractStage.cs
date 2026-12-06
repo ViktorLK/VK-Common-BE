@@ -165,7 +165,7 @@ internal sealed class DefaultEchoExtractStage : IVKPsychePipelineStage
 
         // 4. Resolve Effective Token Budget from Echo options and context TokenBudget
         int effectiveBudget = echoOptions.MaxTokens is > 0 ? echoOptions.MaxTokens.Value : int.MaxValue;
-        if (context.TokenBudget?.TotalLimit is { } totalLimit)
+        if (context.TokenBudget?.TotalLimit is > 0 and var totalLimit)
         {
             int dynamicLimit = (int)(totalLimit * echoOptions.TokenBudgetRatio);
             effectiveBudget = Math.Min(effectiveBudget, dynamicLimit);

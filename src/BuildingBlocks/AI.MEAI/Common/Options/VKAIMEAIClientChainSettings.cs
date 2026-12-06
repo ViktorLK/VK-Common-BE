@@ -22,15 +22,15 @@ public sealed record VKAIMEAIClientChainSettings
 
     /// <summary>
     /// Gets or sets whether prompt injection detection is enabled.
-    /// Default is true.
+    /// Default is false (aligned with <see cref="VKInjectionOptions.Enabled"/>).
     /// </summary>
-    public bool EnableInjectionGuard { get; init; } = true;
+    public bool EnableInjectionGuard { get; init; } = false;
 
     /// <summary>
     /// Gets or sets whether sensitive PII masking is enabled.
-    /// Default is true.
+    /// Default is false (aligned with <see cref="VKPrivacyOptions.Enabled"/>).
     /// </summary>
-    public bool EnablePrivacy { get; init; } = true;
+    public bool EnablePrivacy { get; init; } = false;
 
     /// <summary>
     /// Gets or sets whether token governance and context pruning is enabled.
@@ -40,9 +40,9 @@ public sealed record VKAIMEAIClientChainSettings
 
     /// <summary>
     /// Gets or sets the maximum allowed tokens before triggering pruning or rejection.
-    /// Default is 8192.
+    /// Default is 128,000.
     /// </summary>
-    public int MaxContextTokens { get; init; } = 8192;
+    public int MaxContextTokens { get; init; } = 128_000;
 
     /// <summary>
     /// Gets or sets whether response caching and idempotency handling is enabled.

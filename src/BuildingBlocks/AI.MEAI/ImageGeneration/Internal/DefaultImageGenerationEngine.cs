@@ -19,22 +19,25 @@ namespace VK.Blocks.AI.MEAI.ImageGeneration.Internal;
 internal sealed class DefaultImageGenerationEngine(
     IImageGenerator client,
     IServiceProvider serviceProvider,
-    TimeProvider? timeProvider = null) : IVKImageGenerationEngine
+    TimeProvider? timeProvider = null,
+    VKImageGenerationOptions? imageOptions = null,
+    VKAIMEAIOptions? extensionsOptions = null) : IVKImageGenerationEngine
 {
     private readonly IImageGenerator _defaultClient = VKGuard.NotNull(client);
     private readonly IServiceProvider _serviceProvider = VKGuard.NotNull(serviceProvider);
+    private readonly TimeProvider _timeProvider = timeProvider ?? serviceProvider.GetService<TimeProvider>() ?? TimeProvider.System;
+    private readonly VKImageGenerationOptions? _imageOptions = imageOptions ?? serviceProvider.GetService<VKImageGenerationOptions>();
+    private readonly VKAIMEAIOptions? _extensionsOptions = extensionsOptions ?? serviceProvider.GetService<VKAIMEAIOptions>();
 
     private IImageGenerator ResolveClient(VKAIProviderType? provider)
     {
         if (provider.HasValue)
         {
             return _serviceProvider.GetKeyedService<IImageGenerator>(provider.Value)
-                ?? _serviceProvider.GetKeyedService<IImageGenerator>(provider.Value.ToString())
-                ?? _defaultClient;
+                ?? throw new NotSupportedException($"AI provider '{provider.Value}' is not configured.");
         }
         return _defaultClient;
     }
-    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
 
     public async Task<VKResult<VKImageGenerationResponse>> GenerateAsync(
         string prompt,
@@ -48,30 +51,33 @@ internal sealed class DefaultImageGenerationEngine(
             var startTimestamp = _timeProvider.GetTimestamp();
             var request = new ImageGenerationRequest(prompt);
             var options = new ImageGenerationOptions();
+            var imgArgs = args as VKImageGenerationArgs;
+            var effectiveProvider = (args as IVKAIProviderOptions)?.Provider ?? _imageOptions?.Provider;
 
-            if (args is VKImageGenerationArgs imgArgs)
+            var rawModelId = !string.IsNullOrEmpty(imgArgs?.ModelId) ? imgArgs.ModelId : _imageOptions?.ModelId;
+            if (!string.IsNullOrEmpty(rawModelId))
             {
-                if (!string.IsNullOrEmpty(imgArgs.ModelId))
-                {
-                    options.ModelId = imgArgs.ModelId;
-                }
-
-                if (imgArgs.Width.HasValue && imgArgs.Height.HasValue)
-                {
-                    options.ImageSize = new Size(imgArgs.Width.Value, imgArgs.Height.Value);
-                }
-
-                if (!string.IsNullOrEmpty(imgArgs.AspectRatio))
-                {
-                    options.AdditionalProperties ??= new AdditionalPropertiesDictionary();
-                    options.AdditionalProperties["AspectRatio"] = imgArgs.AspectRatio;
-                }
-
+                options.ModelId = ResolveDeploymentIfMapped(rawModelId, effectiveProvider);
             }
 
-            var client = ResolveClient((args as IVKAIProviderOptions)?.Provider);
+            var width = imgArgs?.Width ?? _imageOptions?.Width;
+            var height = imgArgs?.Height ?? _imageOptions?.Height;
+            if (width.HasValue && height.HasValue)
+            {
+                options.ImageSize = new Size(width.Value, height.Value);
+            }
+
+            var aspectRatio = !string.IsNullOrEmpty(imgArgs?.AspectRatio) ? imgArgs.AspectRatio : _imageOptions?.AspectRatio;
+            if (!string.IsNullOrEmpty(aspectRatio))
+            {
+                options.AdditionalProperties ??= new AdditionalPropertiesDictionary();
+                options.AdditionalProperties["AspectRatio"] = aspectRatio;
+            }
+
+            var client = ResolveClient(effectiveProvider);
             var response = await client.GenerateAsync(request, options, cancellationToken).ConfigureAwait(false);
             string imageSource = string.Empty;
+            string? mimeType = null;
 
             if (response.Contents is not null)
             {
@@ -80,14 +86,21 @@ internal sealed class DefaultImageGenerationEngine(
                     if (content is UriContent uriContent && uriContent.Uri is not null)
                     {
                         imageSource = uriContent.Uri.ToString();
+                        mimeType = uriContent.MediaType;
                         break;
                     }
                     if (content is DataContent dataContent && dataContent.Data.Length > 0)
                     {
                         imageSource = Convert.ToBase64String(dataContent.Data.ToArray());
+                        mimeType = dataContent.MediaType ?? "image/png";
                         break;
                     }
                 }
+            }
+
+            if (string.IsNullOrEmpty(imageSource))
+            {
+                return VKResult.Failure<VKImageGenerationResponse>(VKAIErrors.ImageGenerationFailed);
             }
 
             var elapsedSeconds = _timeProvider.GetElapsedTime(startTimestamp).TotalSeconds;
@@ -95,7 +108,7 @@ internal sealed class DefaultImageGenerationEngine(
             var result = new VKImageGenerationResponse
             {
                 ImageSource = imageSource,
-                MimeType = imageSource.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? null : "image/png",
+                MimeType = mimeType,
                 Metadata = new Dictionary<string, object?>
                 {
                     ["DurationSeconds"] = elapsedSeconds
@@ -106,7 +119,20 @@ internal sealed class DefaultImageGenerationEngine(
         }
         catch (Exception ex)
         {
-            return AIMEAIErrorMapper.MapToResult<VKImageGenerationResponse>(ex, _serviceProvider.GetServices<IVKMEAIProviderAdapter>());
+            return AIMEAIErrorMapper.MapToResult<VKImageGenerationResponse>(ex, _timeProvider, _serviceProvider.GetServices<IVKMEAIProviderAdapter>());
         }
+    }
+
+    private string? ResolveDeploymentIfMapped(string? modelId, VKAIProviderType? provider)
+    {
+        if (string.IsNullOrWhiteSpace(modelId) ||
+            _extensionsOptions is null ||
+            _extensionsOptions.ProviderSettings.Count == 0)
+        {
+            return modelId;
+        }
+
+        var providerSettings = VKAIMEAIBlock.ResolveProviderOptions(_extensionsOptions, provider);
+        return providerSettings.ResolveModelOrDeployment(modelId) ?? modelId;
     }
 }

@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
@@ -21,8 +23,11 @@ internal sealed class IdempotencyChatClient(
     IVKJsonSerializer serializer)
     : DelegatingChatClient(innerClient)
 {
+    private const int MaxBufferedStreamingUpdates = 4096;
+
     private readonly IVKAICache _cache = VKGuard.NotNull(cache);
     private readonly IVKJsonSerializer _serializer = VKGuard.NotNull(serializer);
+    private readonly ConcurrentDictionary<string, Lazy<Task<ChatResponse>>> _inFlight = new(StringComparer.Ordinal);
 
     public override async Task<ChatResponse> GetResponseAsync(
         IEnumerable<ChatMessage> messages,
@@ -33,13 +38,44 @@ internal sealed class IdempotencyChatClient(
         var cached = await _cache.GetAsync(cacheKey, cancellationToken).ConfigureAwait(false);
         if (cached.IsSuccess && !string.IsNullOrEmpty(cached.Value))
         {
-            var deserialized = _serializer.Deserialize<ChatResponseDto>(cached.Value);
+            var deserialized = TryDeserialize(cached.Value);
             if (deserialized is not null)
             {
                 return deserialized.ToChatResponse();
             }
         }
 
+        // Coalesce concurrent in-flight calls sharing the same cacheKey / TurnId (Single-Flight).
+        Lazy<Task<ChatResponse>>? createdLazy = null;
+        Lazy<Task<ChatResponse>> inFlightLazy = _inFlight.GetOrAdd(
+            cacheKey,
+            _ =>
+            {
+                createdLazy = new Lazy<Task<ChatResponse>>(
+                    () => ExecuteAndCacheAsync(cacheKey, messages, options, cancellationToken),
+                    LazyThreadSafetyMode.ExecutionAndPublication);
+                return createdLazy;
+            });
+
+        try
+        {
+            return await inFlightLazy.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (ReferenceEquals(inFlightLazy, createdLazy))
+            {
+                _inFlight.TryRemove(KeyValuePair.Create(cacheKey, inFlightLazy));
+            }
+        }
+    }
+
+    private async Task<ChatResponse> ExecuteAndCacheAsync(
+        string cacheKey,
+        IEnumerable<ChatMessage> messages,
+        ChatOptions? options,
+        CancellationToken cancellationToken)
+    {
         var response = await base.GetResponseAsync(messages, options, cancellationToken).ConfigureAwait(false);
         if (response is not null)
         {
@@ -60,13 +96,22 @@ internal sealed class IdempotencyChatClient(
         var cached = await _cache.GetAsync(cacheKey, cancellationToken).ConfigureAwait(false);
         if (cached.IsSuccess && !string.IsNullOrEmpty(cached.Value))
         {
-            var deserialized = _serializer.Deserialize<ChatResponseDto>(cached.Value);
+            var deserialized = TryDeserialize(cached.Value);
             if (deserialized is not null)
             {
                 var cachedResp = deserialized.ToChatResponse();
-                var firstMsg = cachedResp.Messages.FirstOrDefault();
-                var contents = firstMsg?.Contents ?? [];
-                yield return new ChatResponseUpdate(ChatRole.Assistant, contents)
+                var targetMsg = cachedResp.Messages.LastOrDefault(m => m.Role == ChatRole.Assistant)
+                    ?? cachedResp.Messages.LastOrDefault();
+                var contents = targetMsg?.Contents is not null
+                    ? new List<AIContent>(targetMsg.Contents)
+                    : [];
+
+                if (cachedResp.Usage is not null)
+                {
+                    contents.Add(new UsageContent(cachedResp.Usage));
+                }
+
+                yield return new ChatResponseUpdate(targetMsg?.Role ?? ChatRole.Assistant, contents)
                 {
                     ResponseId = cachedResp.ResponseId,
                     ModelId = cachedResp.ModelId,
@@ -78,23 +123,56 @@ internal sealed class IdempotencyChatClient(
         }
 
         var updates = new List<ChatResponseUpdate>();
+        var exceededBuffer = false;
         await foreach (var update in base.GetStreamingResponseAsync(messages, options, cancellationToken).ConfigureAwait(false))
         {
-            updates.Add(update);
+            if (!exceededBuffer)
+            {
+                if (updates.Count < MaxBufferedStreamingUpdates)
+                {
+                    updates.Add(update);
+                }
+                else
+                {
+                    exceededBuffer = true;
+                    updates.Clear();
+                }
+            }
+
             yield return update;
         }
 
-        if (updates.Count > 0)
+        if (!exceededBuffer && updates.Count > 0)
         {
-            var response = updates.ToChatResponse();
-            var dto = ChatResponseDto.FromChatResponse(response);
-            var serialized = _serializer.Serialize(dto);
-            await _cache.SetAsync(cacheKey, serialized, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                var response = updates.ToChatResponse();
+                var dto = ChatResponseDto.FromChatResponse(response);
+                var serialized = _serializer.Serialize(dto);
+                await _cache.SetAsync(cacheKey, serialized, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                // Post-yield cache write failures must not fail an already completed stream.
+            }
         }
     }
 
-    private static string ComputeCacheKey(IEnumerable<ChatMessage> messages, ChatOptions? options)
+    private ChatResponseDto? TryDeserialize(string json)
     {
+        try
+        {
+            return _serializer.Deserialize<ChatResponseDto>(json);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private string ComputeCacheKey(IEnumerable<ChatMessage> messages, ChatOptions? options)
+    {
+        var scopePartition = ExtractScopePartition(options);
         var messageHash = ComputeMessageHash(messages);
 
         // Check for explicit TurnId/IdempotencyKey in AdditionalProperties (FS-06, G4)
@@ -102,41 +180,128 @@ internal sealed class IdempotencyChatClient(
         if (options?.AdditionalProperties is not null)
         {
             var isToolLoopIteration = HasToolLoopMessages(messages);
-            if (options.AdditionalProperties.TryGetValue("vk.turnId", out var turnIdVal) && turnIdVal is not null)
+            if (options.AdditionalProperties.TryGetValue("vk.turnId", out var turnIdVal) &&
+                turnIdVal is string turnIdStr &&
+                !string.IsNullOrWhiteSpace(turnIdStr))
             {
                 var model = options.ModelId ?? "default";
                 return isToolLoopIteration
-                    ? $"ai:idempotency:turn:{turnIdVal}:{model}:{messageHash}"
-                    : $"ai:idempotency:turn:{turnIdVal}:{model}";
+                    ? $"ai:idempotency:turn:{scopePartition}:{turnIdStr}:{model}:{messageHash}"
+                    : $"ai:idempotency:turn:{scopePartition}:{turnIdStr}:{model}";
             }
-            if (options.AdditionalProperties.TryGetValue("IdempotencyKey", out var ikVal) && ikVal is not null)
+            if (options.AdditionalProperties.TryGetValue("IdempotencyKey", out var ikVal) &&
+                ikVal is string ikStr &&
+                !string.IsNullOrWhiteSpace(ikStr))
             {
                 var model = options.ModelId ?? "default";
                 return isToolLoopIteration
-                    ? $"ai:idempotency:key:{ikVal}:{model}:{messageHash}"
-                    : $"ai:idempotency:key:{ikVal}:{model}";
+                    ? $"ai:idempotency:key:{scopePartition}:{ikStr}:{model}:{messageHash}"
+                    : $"ai:idempotency:key:{scopePartition}:{ikStr}:{model}";
             }
         }
 
         var sb = new StringBuilder();
+        sb.Append("scope:").Append(scopePartition).Append(';');
         sb.Append("model:").Append(options?.ModelId ?? "default").Append(';');
-        sb.Append("temp:").Append(options?.Temperature?.ToString() ?? "default").Append(';');
-        sb.Append("topP:").Append(options?.TopP?.ToString() ?? "default").Append(';');
+        sb.Append("instructions:").Append(options?.Instructions ?? string.Empty).Append(';');
+        sb.Append("temp:").Append(options?.Temperature?.ToString(CultureInfo.InvariantCulture) ?? "default").Append(';');
+        sb.Append("topP:").Append(options?.TopP?.ToString(CultureInfo.InvariantCulture) ?? "default").Append(';');
+        sb.Append("topK:").Append(options?.TopK?.ToString(CultureInfo.InvariantCulture) ?? "default").Append(';');
+        sb.Append("maxOut:").Append(options?.MaxOutputTokens?.ToString(CultureInfo.InvariantCulture) ?? "default").Append(';');
+        sb.Append("freqPen:").Append(options?.FrequencyPenalty?.ToString(CultureInfo.InvariantCulture) ?? "default").Append(';');
+        sb.Append("presPen:").Append(options?.PresencePenalty?.ToString(CultureInfo.InvariantCulture) ?? "default").Append(';');
+        sb.Append("seed:").Append(options?.Seed?.ToString(CultureInfo.InvariantCulture) ?? "default").Append(';');
+        sb.Append("multiTool:").Append(options?.AllowMultipleToolCalls?.ToString() ?? "default").Append(';');
 
-        if (options?.ResponseFormat is not null)
+        if (options?.AdditionalProperties is not null &&
+            options.AdditionalProperties.TryGetValue("vk.autoInvokeTools", out var autoInvoke))
         {
-            sb.Append("format:").Append(options.ResponseFormat).Append(';');
+            sb.Append("autoInvoke:").Append(autoInvoke).Append(';');
+        }
+
+        if (options?.ToolMode is not null)
+        {
+            sb.Append("toolMode:").Append(options.ToolMode).Append(';');
+        }
+
+        if (options?.StopSequences is { Count: > 0 })
+        {
+            sb.Append("stops:").Append(string.Join('|', options.StopSequences)).Append(';');
+        }
+
+        if (options?.ResponseFormat is ChatResponseFormatJson jsonFormat)
+        {
+            sb.Append("format:json:")
+              .Append(jsonFormat.SchemaName ?? string.Empty).Append(':')
+              .Append(jsonFormat.SchemaDescription ?? string.Empty).Append(':')
+              .Append(jsonFormat.Schema?.GetRawText() ?? string.Empty)
+              .Append(';');
+        }
+        else if (options?.ResponseFormat is not null)
+        {
+            sb.Append("format:").Append(options.ResponseFormat.GetType().FullName).Append(';');
         }
 
         if (options?.Tools is not null && options.Tools.Count > 0)
         {
-            sb.Append("tools:").Append(string.Join(',', options.Tools.Select(t => t.Name))).Append(';');
+            sb.Append("tools:");
+            foreach (var tool in options.Tools)
+            {
+                sb.Append(tool.Name).Append(':').Append(tool.Description ?? string.Empty);
+                if (tool is AIFunction af)
+                {
+                    sb.Append(':').Append(af.JsonSchema.GetRawText());
+                }
+
+                sb.Append(',');
+            }
+
+            sb.Append(';');
         }
 
         sb.Append("msgs:").Append(messageHash);
 
         var hashBytes = SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString()));
-        return $"ai:chat:cache:{Convert.ToHexString(hashBytes)}";
+        return $"ai:chat:cache:{scopePartition}:{Convert.ToHexString(hashBytes)}";
+    }
+
+    private static string ExtractScopePartition(ChatOptions? options)
+    {
+        if (options?.AdditionalProperties is null)
+        {
+            return "global";
+        }
+
+        string? scopePart = null;
+        if (options.AdditionalProperties.TryGetValue("ScopeKey", out var scopeObj))
+        {
+            if (scopeObj is VKAIScopeKey sk)
+            {
+                scopePart = $"sk:{sk.Value}";
+            }
+            else if (scopeObj is string s && !string.IsNullOrWhiteSpace(s))
+            {
+                scopePart = $"sk:{s}";
+            }
+        }
+
+        if (options.AdditionalProperties.TryGetValue("TenantId", out var tenantObj) &&
+            tenantObj is string tenantId &&
+            !string.IsNullOrWhiteSpace(tenantId))
+        {
+            var tenantPart = $"t:{tenantId}";
+            scopePart = scopePart is not null ? $"{scopePart}:{tenantPart}" : tenantPart;
+        }
+
+        if (options.AdditionalProperties.TryGetValue("CorrelationTags", out var tagsObj) &&
+            tagsObj is VKAICorrelationTags tags &&
+            (!string.IsNullOrWhiteSpace(tags.SessionId) || !string.IsNullOrWhiteSpace(tags.AgentId)))
+        {
+            var sessionAgent = $"s:{tags.SessionId ?? string.Empty}:a:{tags.AgentId ?? string.Empty}";
+            return scopePart is not null ? $"{scopePart}:{sessionAgent}" : sessionAgent;
+        }
+
+        return scopePart ?? "global";
     }
 
     private static bool HasToolLoopMessages(IEnumerable<ChatMessage> messages)
@@ -163,12 +328,17 @@ internal sealed class IdempotencyChatClient(
         return false;
     }
 
-    private static string ComputeMessageHash(IEnumerable<ChatMessage> messages)
+    private string ComputeMessageHash(IEnumerable<ChatMessage> messages)
     {
-        var sb = new StringBuilder();
+        using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         foreach (var msg in messages)
         {
-            sb.Append(msg.Role.Value).Append(':').Append(msg.Text).Append(';');
+            AppendUtf8(hasher, msg.Role.Value);
+            AppendUtf8(hasher, ":");
+            AppendUtf8(hasher, msg.AuthorName);
+            AppendUtf8(hasher, ":");
+            AppendUtf8(hasher, msg.Text);
+            AppendUtf8(hasher, ";");
 
             if (msg.Contents != null)
             {
@@ -176,35 +346,68 @@ internal sealed class IdempotencyChatClient(
                 {
                     switch (content)
                     {
+                        case TextReasoningContent trc:
+                            AppendUtf8(hasher, "reasoning:");
+                            AppendUtf8(hasher, trc.Text);
+                            AppendUtf8(hasher, ";");
+                            break;
                         case DataContent dc:
-                            sb.Append("data:").Append(dc.MediaType).Append(':').Append(Convert.ToBase64String(dc.Data.Span)).Append(';');
+                            AppendUtf8(hasher, "data:");
+                            AppendUtf8(hasher, dc.MediaType);
+                            AppendUtf8(hasher, ":");
+                            hasher.AppendData(dc.Data.Span);
+                            AppendUtf8(hasher, ";");
                             break;
                         case UriContent uc:
-                            sb.Append("uri:").Append(uc.Uri.ToString()).Append(';');
+                            AppendUtf8(hasher, "uri:");
+                            AppendUtf8(hasher, uc.MediaType);
+                            AppendUtf8(hasher, ":");
+                            AppendUtf8(hasher, uc.Uri.ToString());
+                            AppendUtf8(hasher, ";");
                             break;
                         case FunctionCallContent fcc:
-                            sb.Append("call:").Append(fcc.CallId).Append(':').Append(fcc.Name).Append(':');
+                            AppendUtf8(hasher, "call:");
+                            AppendUtf8(hasher, fcc.CallId);
+                            AppendUtf8(hasher, ":");
+                            AppendUtf8(hasher, fcc.Name);
+                            AppendUtf8(hasher, ":");
                             if (fcc.Arguments != null)
                             {
                                 foreach (var (k, v) in fcc.Arguments.OrderBy(kv => kv.Key, StringComparer.Ordinal))
                                 {
-                                    sb.Append(k).Append('=').Append(v?.ToString()).Append('&');
+                                    AppendUtf8(hasher, k);
+                                    AppendUtf8(hasher, "=");
+                                    AppendUtf8(hasher, v is null ? null : _serializer.Serialize(v));
+                                    AppendUtf8(hasher, "&");
                                 }
                             }
-                            sb.Append(';');
+                            AppendUtf8(hasher, ";");
                             break;
                         case FunctionResultContent frc:
-                            sb.Append("res:").Append(frc.CallId).Append(':').Append(frc.Result?.ToString()).Append(';');
+                            AppendUtf8(hasher, "res:");
+                            AppendUtf8(hasher, frc.CallId);
+                            AppendUtf8(hasher, ":");
+                            AppendUtf8(hasher, frc.Result?.ToString());
+                            AppendUtf8(hasher, ":");
+                            AppendUtf8(hasher, frc.Exception?.Message);
+                            AppendUtf8(hasher, ";");
                             break;
                     }
                 }
             }
 
-            sb.Append('|');
+            AppendUtf8(hasher, "|");
         }
 
-        var hashBytes = SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString()));
-        return Convert.ToHexString(hashBytes);
+        return Convert.ToHexString(hasher.GetHashAndReset());
+    }
+
+    private static void AppendUtf8(IncrementalHash hasher, string? text)
+    {
+        if (!string.IsNullOrEmpty(text))
+        {
+            hasher.AppendData(Encoding.UTF8.GetBytes(text));
+        }
     }
 
     private sealed record ChatResponseDto
@@ -357,7 +560,13 @@ internal sealed class IdempotencyChatClient(
                         break;
 
                     case "functionResult":
-                        aiContents.Add(new FunctionResultContent(dto.CallId ?? string.Empty, dto.Result));
+                        var frc = new FunctionResultContent(dto.CallId ?? string.Empty, dto.Result);
+                        if (!string.IsNullOrEmpty(dto.ErrorMessage))
+                        {
+                            frc.Exception = new InvalidOperationException(dto.ErrorMessage);
+                        }
+
+                        aiContents.Add(frc);
                         break;
 
                     case "data" when !string.IsNullOrEmpty(dto.Base64Data):
@@ -404,6 +613,8 @@ internal sealed class IdempotencyChatClient(
         public long? InputTokenCount { get; init; }
         public long? OutputTokenCount { get; init; }
         public long? TotalTokenCount { get; init; }
+        public long? CachedInputTokenCount { get; init; }
+        public long? ReasoningTokenCount { get; init; }
 
         public static UsageDetailsDto FromUsageDetails(UsageDetails usage)
         {
@@ -411,7 +622,9 @@ internal sealed class IdempotencyChatClient(
             {
                 InputTokenCount = usage.InputTokenCount,
                 OutputTokenCount = usage.OutputTokenCount,
-                TotalTokenCount = usage.TotalTokenCount
+                TotalTokenCount = usage.TotalTokenCount,
+                CachedInputTokenCount = usage.CachedInputTokenCount,
+                ReasoningTokenCount = usage.ReasoningTokenCount
             };
         }
 
@@ -421,7 +634,9 @@ internal sealed class IdempotencyChatClient(
             {
                 InputTokenCount = InputTokenCount,
                 OutputTokenCount = OutputTokenCount,
-                TotalTokenCount = TotalTokenCount
+                TotalTokenCount = TotalTokenCount,
+                CachedInputTokenCount = CachedInputTokenCount,
+                ReasoningTokenCount = ReasoningTokenCount
             };
         }
     }

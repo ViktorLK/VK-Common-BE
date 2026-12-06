@@ -16,8 +16,14 @@ public sealed partial class VKAIPsycheBlock
 {
     static partial void RegisterBlockCustom(IVKAIPsycheBuilder builder)
     {
+        // [BB.08] Pull up required AI Catalog and Prompting features idempotently.
+        builder.Services.AddVKAIBlock(builder.Configuration).AddVKCatalog().AddVKPrompting();
+
         builder.Services.TryAddScoped<IVKPsycheModelFactory, DefaultPsycheModelFactory>();
         builder.Services.TryAddScoped<IVKPsycheTokenEvaluator, DefaultPsycheTokenEvaluator>();
+
+        // [BB.06]
+        builder.AddVKAIPsycheDefaultFeatures();
     }
 
     static partial void ValidateBlockCustom(VKAIPsycheOptions options, List<string> failures)

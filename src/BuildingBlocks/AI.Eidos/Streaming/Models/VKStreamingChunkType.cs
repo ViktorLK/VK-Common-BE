@@ -6,7 +6,6 @@ namespace VK.Blocks.AI.Eidos;
 public enum VKStreamingChunkType : byte
 {
     TextPart = 0,
-    ToolPart = 1,
-    DeltaPart = 2,
-    ThinkingPart = 3
+    DeltaPart = 1,
+    ThinkingPart = 2
 }

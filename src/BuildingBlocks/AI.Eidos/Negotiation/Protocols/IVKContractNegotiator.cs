@@ -3,12 +3,12 @@ using VK.Blocks.Core;
 namespace VK.Blocks.AI.Eidos;
 
 /// <summary>
-/// Negotiation protocol selecting expression mode (Structured Output / Tool / Prompt JSON) before call.
+/// Negotiation protocol selecting expression mode (Structured Output / Prompt JSON) before call.
 /// </summary>
 public interface IVKContractNegotiator
 {
-    VKAIEidosNegotiationResult Negotiate(
+    VKResult<VKNegotiationResult> Negotiate(
         VKAIEidosResponseContract contract,
-        VKAIEidosProviderCapabilities capabilities,
+        VKNegotiationCapabilities capabilities,
         VKAIEidosExpressionMode? preferredMode = null);
 }

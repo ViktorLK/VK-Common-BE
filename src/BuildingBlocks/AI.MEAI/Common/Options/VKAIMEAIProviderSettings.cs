@@ -60,11 +60,6 @@ public sealed record VKAIMEAIProviderSettings
     public string? ProjectId { get; init; }
 
     /// <summary>
-    /// Optional HTTP timeout in seconds.
-    /// </summary>
-    public int TimeoutSeconds { get; init; } = 60;
-
-    /// <summary>
     /// Optional mapping from logical model IDs to provider-specific deployment names (e.g. Azure OpenAI deployments).
     /// </summary>
     public Dictionary<string, string> Deployments { get; init; } = new(StringComparer.OrdinalIgnoreCase);

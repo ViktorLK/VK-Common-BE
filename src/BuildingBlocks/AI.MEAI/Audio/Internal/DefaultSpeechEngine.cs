@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Threading;
@@ -10,7 +11,6 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using VK.Blocks.AI.MEAI.Common.Diagnostics.Internal;
 using VK.Blocks.AI.MEAI.Common.Shared;
 using VK.Blocks.Core;
@@ -24,21 +24,24 @@ namespace VK.Blocks.AI.MEAI.Audio.Internal;
 internal sealed class DefaultSpeechEngine(
     ITextToSpeechClient client,
     IServiceProvider serviceProvider,
-    IOptions<VKSpeechOptions>? speechOptions = null,
-    ILogger<DefaultSpeechEngine>? logger = null) : IVKSpeechEngine
+    VKSpeechOptions? speechOptions = null,
+    ILogger<DefaultSpeechEngine>? logger = null,
+    VKAIMEAIOptions? extensionsOptions = null,
+    TimeProvider? timeProvider = null) : IVKSpeechEngine
 {
     private readonly ITextToSpeechClient _defaultClient = VKGuard.NotNull(client);
     private readonly IServiceProvider _serviceProvider = VKGuard.NotNull(serviceProvider);
-    private readonly IOptions<VKSpeechOptions>? _speechOptions = speechOptions;
+    private readonly VKSpeechOptions? _speechOptions = speechOptions;
     private readonly ILogger _logger = logger ?? (ILogger)NullLogger.Instance;
+    private readonly VKAIMEAIOptions? _extensionsOptions = extensionsOptions ?? serviceProvider.GetService<VKAIMEAIOptions>();
+    private readonly TimeProvider _timeProvider = timeProvider ?? serviceProvider.GetService<TimeProvider>() ?? TimeProvider.System;
 
     private ITextToSpeechClient ResolveClient(VKAIProviderType? provider)
     {
         if (provider.HasValue)
         {
             return _serviceProvider.GetKeyedService<ITextToSpeechClient>(provider.Value)
-                ?? _serviceProvider.GetKeyedService<ITextToSpeechClient>(provider.Value.ToString())
-                ?? _defaultClient;
+                ?? throw new NotSupportedException($"AI provider '{provider.Value}' is not configured.");
         }
         return _defaultClient;
     }
@@ -52,7 +55,7 @@ internal sealed class DefaultSpeechEngine(
 
         try
         {
-            var defaultSpeech = _speechOptions?.Value;
+            var defaultSpeech = _speechOptions;
             var options = new TextToSpeechOptions();
             var voice = !string.IsNullOrEmpty(args?.Voice) ? args.Voice : defaultSpeech?.Voice;
             if (!string.IsNullOrEmpty(voice))
@@ -69,10 +72,11 @@ internal sealed class DefaultSpeechEngine(
             {
                 options.Pitch = pitch.Value;
             }
+            var effectiveProvider = args?.Provider ?? defaultSpeech?.Provider;
             var modelId = !string.IsNullOrEmpty(args?.ModelId) ? args.ModelId : defaultSpeech?.ModelId;
             if (!string.IsNullOrEmpty(modelId))
             {
-                options.ModelId = modelId;
+                options.ModelId = ResolveDeploymentIfMapped(modelId, effectiveProvider);
             }
             var audioFormat = !string.IsNullOrEmpty(args?.AudioFormat) ? args.AudioFormat : defaultSpeech?.AudioFormat;
             if (!string.IsNullOrEmpty(audioFormat))
@@ -81,7 +85,7 @@ internal sealed class DefaultSpeechEngine(
                 options.AdditionalProperties["format"] = audioFormat;
             }
 
-            var client = ResolveClient(args?.Provider);
+            var client = ResolveClient(effectiveProvider);
             var response = await client.GetAudioAsync(text, options, cancellationToken).ConfigureAwait(false);
             Stream stream = Stream.Null;
 
@@ -95,6 +99,11 @@ internal sealed class DefaultSpeechEngine(
                         break;
                     }
                 }
+            }
+
+            if (ReferenceEquals(stream, Stream.Null))
+            {
+                return VKResult.Failure<VKSpeechResult>(VKAIErrors.AudioSynthesisFailed);
             }
 
             var result = new VKSpeechResult
@@ -112,7 +121,7 @@ internal sealed class DefaultSpeechEngine(
         }
         catch (Exception ex)
         {
-            return AIMEAIErrorMapper.MapToResult<VKSpeechResult>(ex, _serviceProvider.GetServices<IVKMEAIProviderAdapter>());
+            return AIMEAIErrorMapper.MapToResult<VKSpeechResult>(ex, _timeProvider, _serviceProvider.GetServices<IVKMEAIProviderAdapter>());
         }
     }
 
@@ -123,52 +132,54 @@ internal sealed class DefaultSpeechEngine(
     {
         VKGuard.NotNullOrWhiteSpace(text);
 
-        var defaultSpeech = _speechOptions?.Value;
-        var options = new TextToSpeechOptions();
-        var voice = !string.IsNullOrEmpty(args?.Voice) ? args.Voice : defaultSpeech?.Voice;
-        if (!string.IsNullOrEmpty(voice))
-        {
-            options.VoiceId = voice;
-        }
-        var speed = args?.Speed ?? defaultSpeech?.Speed;
-        if (speed.HasValue)
-        {
-            options.Speed = speed.Value;
-        }
-        var pitch = args?.Pitch ?? defaultSpeech?.Pitch;
-        if (pitch.HasValue)
-        {
-            options.Pitch = pitch.Value;
-        }
-        var modelId = !string.IsNullOrEmpty(args?.ModelId) ? args.ModelId : defaultSpeech?.ModelId;
-        if (!string.IsNullOrEmpty(modelId))
-        {
-            options.ModelId = modelId;
-        }
-        var audioFormat = !string.IsNullOrEmpty(args?.AudioFormat) ? args.AudioFormat : defaultSpeech?.AudioFormat;
-        if (!string.IsNullOrEmpty(audioFormat))
-        {
-            options.AdditionalProperties ??= new AdditionalPropertiesDictionary();
-            options.AdditionalProperties["format"] = audioFormat;
-        }
-
-        var client = ResolveClient(args?.Provider);
+        var traceId = Activity.Current?.TraceId.ToString();
         IAsyncEnumerator<TextToSpeechResponseUpdate>? enumerator = null;
         Exception? caughtInitException = null;
         try
         {
+            var defaultSpeech = _speechOptions;
+            var options = new TextToSpeechOptions();
+            var voice = !string.IsNullOrEmpty(args?.Voice) ? args.Voice : defaultSpeech?.Voice;
+            if (!string.IsNullOrEmpty(voice))
+            {
+                options.VoiceId = voice;
+            }
+            var speed = args?.Speed ?? defaultSpeech?.Speed;
+            if (speed.HasValue)
+            {
+                options.Speed = speed.Value;
+            }
+            var pitch = args?.Pitch ?? defaultSpeech?.Pitch;
+            if (pitch.HasValue)
+            {
+                options.Pitch = pitch.Value;
+            }
+            var effectiveProvider = args?.Provider ?? defaultSpeech?.Provider;
+            var modelId = !string.IsNullOrEmpty(args?.ModelId) ? args.ModelId : defaultSpeech?.ModelId;
+            if (!string.IsNullOrEmpty(modelId))
+            {
+                options.ModelId = ResolveDeploymentIfMapped(modelId, effectiveProvider);
+            }
+            var audioFormat = !string.IsNullOrEmpty(args?.AudioFormat) ? args.AudioFormat : defaultSpeech?.AudioFormat;
+            if (!string.IsNullOrEmpty(audioFormat))
+            {
+                options.AdditionalProperties ??= new AdditionalPropertiesDictionary();
+                options.AdditionalProperties["format"] = audioFormat;
+            }
+
+            var client = ResolveClient(effectiveProvider);
             enumerator = client.GetStreamingAudioAsync(text, options, cancellationToken)
                 .GetAsyncEnumerator(cancellationToken);
         }
         catch (Exception ex)
         {
-            _logger.SpeechStreamingFailed(ex);
+            _logger.SpeechStreamingFailed(ex, traceId);
             caughtInitException = ex;
         }
 
         if (caughtInitException is not null)
         {
-            yield return AIMEAIErrorMapper.MapToResult<byte[]>(caughtInitException, _serviceProvider.GetServices<IVKMEAIProviderAdapter>());
+            yield return AIMEAIErrorMapper.MapToResult<byte[]>(caughtInitException, _timeProvider, _serviceProvider.GetServices<IVKMEAIProviderAdapter>());
             yield break;
         }
 
@@ -192,7 +203,7 @@ internal sealed class DefaultSpeechEngine(
                 }
                 catch (Exception ex)
                 {
-                    _logger.SpeechStreamingFailed(ex);
+                    _logger.SpeechStreamingFailed(ex, traceId);
                     moveException = ex;
                     hasNext = false;
                     update = null!;
@@ -200,7 +211,7 @@ internal sealed class DefaultSpeechEngine(
 
                 if (moveException is not null)
                 {
-                    yield return AIMEAIErrorMapper.MapToResult<byte[]>(moveException, _serviceProvider.GetServices<IVKMEAIProviderAdapter>());
+                    yield return AIMEAIErrorMapper.MapToResult<byte[]>(moveException, _timeProvider, _serviceProvider.GetServices<IVKMEAIProviderAdapter>());
                     yield break;
                 }
 
@@ -247,5 +258,18 @@ internal sealed class DefaultSpeechEngine(
         ];
 
         return Task.FromResult(VKResult.Success(defaultVoice));
+    }
+
+    private string? ResolveDeploymentIfMapped(string? modelId, VKAIProviderType? provider)
+    {
+        if (string.IsNullOrWhiteSpace(modelId) ||
+            _extensionsOptions is null ||
+            _extensionsOptions.ProviderSettings.Count == 0)
+        {
+            return modelId;
+        }
+
+        var providerSettings = VKAIMEAIBlock.ResolveProviderOptions(_extensionsOptions, provider);
+        return providerSettings.ResolveModelOrDeployment(modelId) ?? modelId;
     }
 }

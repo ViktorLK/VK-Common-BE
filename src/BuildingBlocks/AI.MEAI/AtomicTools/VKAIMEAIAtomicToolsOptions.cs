@@ -7,4 +7,11 @@ namespace VK.Blocks.AI.MEAI;
 /// </summary>
 // [SG Marker]
 [VKOptions]
-public sealed partial record VKAIMEAIAtomicToolsOptions : IVKBlockOptions;
+public sealed partial record VKAIMEAIAtomicToolsOptions : IVKBlockOptions
+{
+    /// <summary>
+    /// Gets or sets the maximum character length allowed for an atomic tool result before truncation.
+    /// Defaults to 32768 characters; set to <see langword="null"/> to disable truncation.
+    /// </summary>
+    public int? MaxResultLength { get; init; } = 32_768;
+}

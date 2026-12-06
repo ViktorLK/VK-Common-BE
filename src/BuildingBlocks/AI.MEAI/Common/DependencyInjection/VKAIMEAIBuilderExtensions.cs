@@ -124,24 +124,30 @@ public static partial class VKAIMEAIBuilderExtensions
     }
 
     /// <summary>
-    /// Overrides the singleton <see cref="IChatClient"/> registration.
+    /// Overrides the singleton <see cref="IChatClient"/> registration (and keyed lookups).
     /// </summary>
     public static IVKAIMEAIBuilder OverrideChatClient<TClient>(this IVKAIMEAIBuilder builder)
         where TClient : class, IChatClient
     {
         VKGuard.NotNull(builder);
         builder.WithSingleton<VKAIMEAIBlock, IChatClient, TClient>();
+        builder.Services.Replace(ServiceDescriptor.KeyedSingleton<IChatClient>(
+            KeyedService.AnyKey,
+            static (sp, _) => sp.GetRequiredService<IChatClient>()));
         return builder;
     }
 
     /// <summary>
-    /// Overrides the singleton <see cref="IEmbeddingGenerator{String, Embedding}"/> registration.
+    /// Overrides the singleton <see cref="IEmbeddingGenerator{String, Embedding}"/> registration (and keyed lookups).
     /// </summary>
     public static IVKAIMEAIBuilder OverrideEmbeddingGenerator<TGenerator>(this IVKAIMEAIBuilder builder)
         where TGenerator : class, IEmbeddingGenerator<string, Embedding<float>>
     {
         VKGuard.NotNull(builder);
         builder.WithSingleton<VKAIMEAIBlock, IEmbeddingGenerator<string, Embedding<float>>, TGenerator>();
+        builder.Services.Replace(ServiceDescriptor.KeyedSingleton<IEmbeddingGenerator<string, Embedding<float>>>(
+            KeyedService.AnyKey,
+            static (sp, _) => sp.GetRequiredService<IEmbeddingGenerator<string, Embedding<float>>>()));
         return builder;
     }
 
@@ -163,11 +169,12 @@ public static partial class VKAIMEAIBuilderExtensions
     {
         VKGuard.NotNull(builder);
         VKGuard.NotNull(adapter);
+        var adapterType = adapter.GetType();
         var alreadyRegistered = Enumerable.Any(
             builder.Services,
             d => d.ServiceType == typeof(IVKMEAIProviderAdapter) &&
-                 d.ImplementationInstance is IVKMEAIProviderAdapter existing &&
-                 existing.Provider == adapter.Provider);
+                 ((d.ImplementationInstance is IVKMEAIProviderAdapter existing && existing.Provider == adapter.Provider) ||
+                  d.ImplementationType == adapterType));
         if (!alreadyRegistered)
         {
             builder.Services.Add(ServiceDescriptor.Singleton<IVKMEAIProviderAdapter>(adapter));

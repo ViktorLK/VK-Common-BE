@@ -1,21 +1,19 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.Extensions.Options;
 using VK.Blocks.Core;
 
 namespace VK.Blocks.AI.Eidos.Schema.Internal;
 
 internal sealed class DefaultSchemaResolver(
     IVKSchemaFactory schemaFactory,
-    IOptions<VKSchemaOptions> options) : IVKSchemaResolver
+    VKSchemaOptions options) : IVKSchemaResolver
 {
     private readonly IVKSchemaFactory _schemaFactory = VKGuard.NotNull(schemaFactory);
-    private readonly VKSchemaOptions _options = VKGuard.NotNull(options).Value;
     private readonly BoundedCache<string, VKAIEidosResponseContract> _versionedRegistry =
-        new(VKGuard.NotNull(options).Value.MaxRegisteredContracts, StringComparer.Ordinal);
+        new(VKGuard.NotNull(options).MaxRegisteredContracts, StringComparer.Ordinal);
     private readonly BoundedCache<string, VKAIEidosResponseContract> _defaultRegistry =
-        new(VKGuard.NotNull(options).Value.MaxRegisteredContracts, StringComparer.Ordinal);
+        new(VKGuard.NotNull(options).MaxRegisteredContracts, StringComparer.Ordinal);
     private readonly Lock _registrationGate = new();
 
     public void RegisterContract(VKAIEidosResponseContract contract)

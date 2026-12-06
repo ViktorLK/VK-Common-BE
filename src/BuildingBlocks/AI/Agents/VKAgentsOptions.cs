@@ -20,10 +20,6 @@ public sealed partial record VKAgentsOptions : IVKToggleableBlockOptions, IVKAIP
     public VKAIProviderType? Provider { get; init; }
     [VKRequestOverride]
     public string? ModelId { get; init; }
-    [VKRequestOverride]
-    public VKSensitiveString? ApiKey { get; init; }
-    [VKRequestOverride]
-    public string? Endpoint { get; init; }
 
     // --- Resilience ---
     [VKRequestOverride]

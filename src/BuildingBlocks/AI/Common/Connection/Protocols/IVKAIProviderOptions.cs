@@ -20,17 +20,6 @@ public interface IVKAIProviderOptions
     string? ModelId { get; init; }
 
     /// <summary>
-    /// Gets the API key.
-    /// [OR.02] PII masked.
-    /// </summary>
-    VKSensitiveString? ApiKey { get; init; }
-
-    /// <summary>
-    /// Gets the service endpoint.
-    /// </summary>
-    string? Endpoint { get; init; }
-
-    /// <summary>
     /// Gets provider-specific connection parameters (e.g. Azure DeploymentName, OpenAI OrgId).
     /// </summary>
     IReadOnlyDictionary<string, string> Metadata => new Dictionary<string, string>();

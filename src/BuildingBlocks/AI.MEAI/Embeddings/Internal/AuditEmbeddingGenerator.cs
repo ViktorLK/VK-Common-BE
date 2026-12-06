@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.AI;
@@ -35,6 +36,7 @@ internal sealed class AuditEmbeddingGenerator : DelegatingEmbeddingGenerator<str
     {
         VKGuard.NotNull(values);
         var startTimestamp = _timeProvider.GetTimestamp();
+        var traceId = Activity.Current?.TraceId.ToString();
 
         try
         {
@@ -43,14 +45,14 @@ internal sealed class AuditEmbeddingGenerator : DelegatingEmbeddingGenerator<str
 
             var count = response.Count;
             var dimensions = count > 0 ? response[0].Vector.Length : 0;
-            _logger.EmbeddingCompleted(durationMs, count, dimensions);
+            _logger.EmbeddingCompleted(durationMs, count, dimensions, traceId);
 
             return response;
         }
         catch (Exception ex)
         {
             var durationMs = _timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
-            _logger.EmbeddingFailed(ex, durationMs);
+            _logger.EmbeddingFailed(ex, durationMs, traceId);
             throw;
         }
     }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -8,21 +9,12 @@ namespace VK.Blocks.AI.Eidos;
 /// <summary>
 /// Reusable utility for extracting and locally repairing clean JSON candidate payloads from raw LLM output,
 /// stripping reasoning chains (such as &lt;think&gt; tags) and isolating markdown code blocks.
-/// Thread-safe and hardened against catastrophic regex backtracking.
+/// Thread-safe, O(n), and hardened against catastrophic regex backtracking and valid-JSON corruption.
 /// </summary>
 internal static class JsonBlockExtractor
 {
-    // [OR.01] & ReDoS hardened with NonBacktracking where supported
     private static readonly Regex ThinkTagRegex = new(
         @"<think>[\s\S]*?</think>",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.NonBacktracking);
-
-    private static readonly Regex JsonCodeBlockRegex = new(
-        @"```(?:json)?\s*((?:\{[\s\S]*?\})|(?:\[[\s\S]*?\]))\s*```",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.NonBacktracking);
-
-    private static readonly Regex MarkdownFenceStartRegex = new(
-        @"```(?:json)?\s*",
         RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.NonBacktracking);
 
     /// <summary>
@@ -39,112 +31,22 @@ internal static class JsonBlockExtractor
     }
 
     /// <summary>
-    /// Extracts the most viable JSON payload from the raw text, preferring markdown fences,
-    /// and falling back to outermost brace heuristics.
+    /// Extracts the most viable JSON payload from raw text without mutating JSON syntax,
+    /// short-circuiting immediately if the trimmed input is already valid JSON.
     /// </summary>
     public static string ExtractJsonBlock(string rawText)
     {
-        if (string.IsNullOrWhiteSpace(rawText))
-        {
-            return string.Empty;
-        }
-
-        // 1. Strip reasoning/thinking tags
-        var sanitized = StripThinkingBlocks(rawText);
-        if (string.IsNullOrWhiteSpace(sanitized))
-        {
-            return string.Empty;
-        }
-
-        // 2. Scan code blocks in reverse order (models output final conclusion/result at the end)
-        var matches = JsonCodeBlockRegex.Matches(sanitized);
-        if (matches.Count > 0)
-        {
-            for (int i = matches.Count - 1; i >= 0; i--)
-            {
-                var candidate = matches[i].Groups[1].Value.Trim();
-                if (IsValidJson(candidate))
-                {
-                    return candidate;
-                }
-            }
-        }
-
-        // 3. Fallback: heuristic scan from outermost enclosing brackets in sanitized text
-        var candidateOuter = LocateOuterJsonCandidate(sanitized, requireClosed: true);
-        if (!string.IsNullOrWhiteSpace(candidateOuter) && IsValidJson(candidateOuter))
-        {
-            return candidateOuter;
-        }
-
-        return sanitized.Trim();
+        return ExtractInternal(rawText, extractMarkdown: true, repairSyntax: false);
     }
 
     /// <summary>
-    /// Performs deterministic, O(n) local syntax repair on extracted JSON payloads without invoking an LLM:
-    /// strips UTF-8 BOM, strips thinking/markdown fences, and removes trailing commas before '}' or ']' outside string literals.
+    /// Performs deterministic, O(n) local syntax repair on JSON payloads without invoking an LLM:
+    /// short-circuits on valid JSON, strips UTF-8 BOM, optionally isolates markdown fences / outer JSON,
+    /// and removes trailing (or consecutive trailing) commas before '}' or ']' outside string literals.
     /// </summary>
-    public static string RepairLocalJsonSyntax(string rawJson)
+    public static string RepairLocalJsonSyntax(string rawJson, bool extractMarkdown = true)
     {
-        if (string.IsNullOrWhiteSpace(rawJson))
-        {
-            return string.Empty;
-        }
-
-        var trimmed = rawJson.TrimStart('\uFEFF').Trim();
-        var extracted = ExtractJsonBlock(trimmed);
-        if (string.IsNullOrWhiteSpace(extracted))
-        {
-            return string.Empty;
-        }
-
-        // Strip trailing markdown fence if ExtractJsonBlock fell back to raw text
-        if (extracted.StartsWith("```", StringComparison.Ordinal))
-        {
-            var firstNewLine = extracted.IndexOf('\n');
-            if (firstNewLine >= 0)
-            {
-                extracted = extracted[(firstNewLine + 1)..];
-            }
-            if (extracted.EndsWith("```", StringComparison.Ordinal))
-            {
-                extracted = extracted[..^3];
-            }
-            extracted = extracted.Trim();
-        }
-
-        return StripTrailingCommas(extracted);
-    }
-
-    /// <summary>
-    /// Locates active JSON candidate for streaming parsers where the end bracket may or may not be closed.
-    /// </summary>
-    public static string LocateStreamingJsonCandidate(string sanitizedText)
-    {
-        if (string.IsNullOrWhiteSpace(sanitizedText))
-        {
-            return string.Empty;
-        }
-
-        // Check for markdown code fences
-        var fenceMatches = MarkdownFenceStartRegex.Matches(sanitizedText);
-        if (fenceMatches.Count > 0)
-        {
-            var lastFence = fenceMatches[fenceMatches.Count - 1];
-            var contentStartIndex = lastFence.Index + lastFence.Length;
-            var remaining = sanitizedText.Substring(contentStartIndex);
-
-            var endFenceIndex = remaining.IndexOf("```", StringComparison.Ordinal);
-            if (endFenceIndex >= 0)
-            {
-                return remaining.Substring(0, endFenceIndex).Trim();
-            }
-
-            return remaining.Trim();
-        }
-
-        // Fallback: search for outermost curly or square brace
-        return LocateOuterJsonCandidate(sanitizedText, requireClosed: false);
+        return ExtractInternal(rawJson, extractMarkdown, repairSyntax: true);
     }
 
     /// <summary>
@@ -166,6 +68,203 @@ internal static class JsonBlockExtractor
         {
             return false;
         }
+    }
+
+    private static string ExtractInternal(string rawText, bool extractMarkdown, bool repairSyntax)
+    {
+        if (string.IsNullOrWhiteSpace(rawText))
+        {
+            return string.Empty;
+        }
+
+        var trimmed = rawText.TrimStart('\uFEFF').Trim();
+        if (string.IsNullOrWhiteSpace(trimmed))
+        {
+            return string.Empty;
+        }
+
+        // Valid-JSON short-circuit: never corrupt valid JSON containing <think> or markdown fences inside strings.
+        if (IsValidJson(trimmed))
+        {
+            return trimmed;
+        }
+
+        var sanitized = StripThinkingBlocks(trimmed);
+        if (string.IsNullOrWhiteSpace(sanitized))
+        {
+            return string.Empty;
+        }
+
+        if (IsValidJson(sanitized))
+        {
+            return sanitized;
+        }
+
+        if (extractMarkdown)
+        {
+            var fenceCandidates = ExtractMarkdownFenceCandidates(sanitized);
+            for (int i = fenceCandidates.Count - 1; i >= 0; i--)
+            {
+                var candidate = repairSyntax ? StripTrailingCommas(fenceCandidates[i]) : fenceCandidates[i];
+                if (IsValidJson(candidate))
+                {
+                    return candidate;
+                }
+            }
+        }
+
+        var balancedCandidates = FindBalancedJsonCandidates(sanitized);
+        for (int i = balancedCandidates.Count - 1; i >= 0; i--)
+        {
+            var candidate = repairSyntax ? StripTrailingCommas(balancedCandidates[i]) : balancedCandidates[i];
+            if (IsValidJson(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        return repairSyntax ? StripTrailingCommas(sanitized) : sanitized;
+    }
+
+    private static List<string> ExtractMarkdownFenceCandidates(string text)
+    {
+        var results = new List<string>();
+        int index = 0;
+
+        while (index < text.Length)
+        {
+            var openIdx = text.IndexOf("```", index, StringComparison.Ordinal);
+            if (openIdx < 0)
+            {
+                break;
+            }
+
+            var afterFence = openIdx + 3;
+            // Skip optional language tag (e.g. "json") up to newline or first JSON opener on same line.
+            int contentStart = afterFence;
+            while (contentStart < text.Length &&
+                   text[contentStart] != '\n' &&
+                   text[contentStart] != '{' &&
+                   text[contentStart] != '[' &&
+                   !StartsWithFence(text, contentStart))
+            {
+                contentStart++;
+            }
+
+            if (contentStart < text.Length && text[contentStart] == '\n')
+            {
+                contentStart++;
+            }
+
+            var closeIdx = text.IndexOf("```", contentStart, StringComparison.Ordinal);
+            if (closeIdx < 0)
+            {
+                break;
+            }
+
+            var inner = text[contentStart..closeIdx].Trim();
+            if (!string.IsNullOrWhiteSpace(inner))
+            {
+                results.Add(inner);
+            }
+
+            index = closeIdx + 3;
+        }
+
+        return results;
+    }
+
+    private static bool StartsWithFence(string text, int index)
+        => index + 2 < text.Length && text[index] == '`' && text[index + 1] == '`' && text[index + 2] == '`';
+
+    private static List<string> FindBalancedJsonCandidates(string text)
+    {
+        var candidates = new List<string>();
+        int i = 0;
+
+        while (i < text.Length)
+        {
+            char opener = text[i];
+            if (opener is not '{' and not '[')
+            {
+                i++;
+                continue;
+            }
+
+            if (TryReadBalancedSpan(text, i, out int endIndex))
+            {
+                candidates.Add(text[i..(endIndex + 1)].Trim());
+                i = endIndex + 1;
+            }
+            else
+            {
+                i++;
+            }
+        }
+
+        return candidates;
+    }
+
+    private static bool TryReadBalancedSpan(string text, int startIndex, out int endIndex)
+    {
+        var stack = new Stack<char>();
+        stack.Push(text[startIndex] == '{' ? '}' : ']');
+
+        bool inString = false;
+        bool escaped = false;
+
+        for (int i = startIndex + 1; i < text.Length; i++)
+        {
+            char c = text[i];
+
+            if (inString)
+            {
+                if (escaped)
+                {
+                    escaped = false;
+                }
+                else if (c == '\\')
+                {
+                    escaped = true;
+                }
+                else if (c == '"')
+                {
+                    inString = false;
+                }
+                continue;
+            }
+
+            if (c == '"')
+            {
+                inString = true;
+            }
+            else if (c == '{')
+            {
+                stack.Push('}');
+            }
+            else if (c == '[')
+            {
+                stack.Push(']');
+            }
+            else if (c == '}' || c == ']')
+            {
+                if (stack.Count == 0 || stack.Peek() != c)
+                {
+                    endIndex = -1;
+                    return false;
+                }
+
+                stack.Pop();
+                if (stack.Count == 0)
+                {
+                    endIndex = i;
+                    return true;
+                }
+            }
+        }
+
+        endIndex = -1;
+        return false;
     }
 
     private static string StripTrailingCommas(string input)
@@ -206,13 +305,15 @@ internal static class JsonBlockExtractor
             if (c == ',')
             {
                 int lookahead = i + 1;
-                while (lookahead < input.Length && char.IsWhiteSpace(input[lookahead]))
+                while (lookahead < input.Length && (char.IsWhiteSpace(input[lookahead]) || input[lookahead] == ','))
                 {
                     lookahead++;
                 }
 
                 if (lookahead < input.Length && (input[lookahead] == '}' || input[lookahead] == ']'))
                 {
+                    // Skip the entire run of trailing/consecutive commas; preserve any whitespace before '}' or ']'.
+                    i = lookahead - 1;
                     continue;
                 }
             }
@@ -221,35 +322,5 @@ internal static class JsonBlockExtractor
         }
 
         return sb.ToString();
-    }
-
-    private static string LocateOuterJsonCandidate(string text, bool requireClosed)
-    {
-        var firstCurly = text.IndexOf('{');
-        var firstSquare = text.IndexOf('[');
-
-        if (firstCurly >= 0 && (firstSquare < 0 || firstCurly < firstSquare))
-        {
-            var lastCurly = text.LastIndexOf('}');
-            if (lastCurly > firstCurly)
-            {
-                return text.Substring(firstCurly, lastCurly - firstCurly + 1);
-            }
-
-            return requireClosed ? string.Empty : text.Substring(firstCurly);
-        }
-
-        if (firstSquare >= 0)
-        {
-            var lastSquare = text.LastIndexOf(']');
-            if (lastSquare > firstSquare)
-            {
-                return text.Substring(firstSquare, lastSquare - firstSquare + 1);
-            }
-
-            return requireClosed ? string.Empty : text.Substring(firstSquare);
-        }
-
-        return string.Empty;
     }
 }

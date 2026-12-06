@@ -1,4 +1,4 @@
-using Microsoft.Extensions.Options;
+using VK.Blocks.Core;
 
 namespace VK.Blocks.AI.Eidos.Negotiation.Internal;
 
@@ -6,13 +6,13 @@ namespace VK.Blocks.AI.Eidos.Negotiation.Internal;
 /// Catalog-backed capability detector resolving three-state model facts without model-name heuristics ([AIB-04]).
 /// </summary>
 internal sealed class DefaultProviderCapabilityDetector(
-    IVKAIModelCatalog? modelCatalog = null,
-    IOptions<VKNegotiationOptions>? options = null) : IVKProviderCapabilityDetector
+    IVKAIModelCatalog modelCatalog,
+    VKNegotiationOptions options) : IVKProviderCapabilityDetector
 {
-    private readonly IVKAIModelCatalog? _modelCatalog = modelCatalog;
-    private readonly VKNegotiationOptions _options = options?.Value ?? new VKNegotiationOptions();
+    private readonly IVKAIModelCatalog _modelCatalog = VKGuard.NotNull(modelCatalog);
+    private readonly VKNegotiationOptions _options = VKGuard.NotNull(options);
 
-    public VKAIEidosProviderCapabilities DetectCapabilities(VKAIProviderType? provider, string? modelId)
+    public VKNegotiationCapabilities DetectCapabilities(VKAIProviderType? provider, string? modelId)
     {
         var normalizedModelId = modelId ?? string.Empty;
 
@@ -36,28 +36,26 @@ internal sealed class DefaultProviderCapabilityDetector(
         }
 
         // 2. Query authoritative static catalog (no prefix/substring guessing per AIB-04)
-        if (provider.HasValue && !string.IsNullOrWhiteSpace(normalizedModelId) && _modelCatalog is not null)
+        if (provider.HasValue && !string.IsNullOrWhiteSpace(normalizedModelId))
         {
             var metadata = _modelCatalog.GetAIModelMetadata(provider.Value, normalizedModelId);
             if (metadata.IsKnown)
             {
-                return new VKAIEidosProviderCapabilities
+                return new VKNegotiationCapabilities
                 {
                     Provider = metadata.Provider,
                     ModelId = metadata.ModelId,
-                    StructuredOutputCapability = metadata.StructuredOutputCapability,
-                    ToolsCapability = metadata.ToolsCapability
+                    StructuredOutputCapability = metadata.StructuredOutputCapability
                 };
             }
         }
 
         // 3. Unknown capability (callers must not treat Unknown as Unsupported)
-        return new VKAIEidosProviderCapabilities
+        return new VKNegotiationCapabilities
         {
             Provider = provider,
             ModelId = normalizedModelId,
-            StructuredOutputCapability = VKModelCapabilityState.Unknown,
-            ToolsCapability = VKModelCapabilityState.Unknown
+            StructuredOutputCapability = VKModelCapabilityState.Unknown
         };
     }
 }

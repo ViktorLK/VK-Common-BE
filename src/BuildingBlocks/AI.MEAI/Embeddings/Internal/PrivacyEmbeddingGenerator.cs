@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.AI;
+using VK.Blocks.AI.MEAI.Governance.Internal;
 using VK.Blocks.Core;
 
 namespace VK.Blocks.AI.MEAI.Embeddings.Internal;
@@ -37,14 +38,15 @@ internal sealed class PrivacyEmbeddingGenerator(
             }
 
             var maskRes = await _privacyFilter.MaskAsync(text, cancellationToken).ConfigureAwait(false);
-            if (maskRes.IsSuccess && maskRes.Value is not null)
+            if (maskRes.IsFailure || maskRes.Value is null)
             {
-                sanitized.Add(maskRes.Value.MaskedText);
+                var error = maskRes.IsFailure
+                    ? maskRes.FirstError
+                    : VKAIErrors.SafetyViolation("Privacy filter returned an empty result.");
+                throw new AISecurityException(error, 1.0f);
             }
-            else
-            {
-                sanitized.Add(text);
-            }
+
+            sanitized.Add(maskRes.Value.MaskedText);
         }
 
         return await base.GenerateAsync(sanitized, options, cancellationToken).ConfigureAwait(false);

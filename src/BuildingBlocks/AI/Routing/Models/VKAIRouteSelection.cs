@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 
 namespace VK.Blocks.AI;
 
@@ -8,6 +9,7 @@ namespace VK.Blocks.AI;
 // [AP.01]
 public sealed class VKAIRouteSelection : IDisposable
 {
+    private int _disposed;
     /// <summary>
     /// Gets the selected candidate connection.
     /// </summary>
@@ -39,5 +41,11 @@ public sealed class VKAIRouteSelection : IDisposable
     public string? ReservationId => Lease.ReservationId;
 
     /// <inheritdoc />
-    public void Dispose() => Lease.Dispose();
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) == 0)
+        {
+            Lease.Dispose();
+        }
+    }
 }

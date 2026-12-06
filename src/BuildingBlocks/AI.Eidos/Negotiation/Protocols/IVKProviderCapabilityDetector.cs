@@ -5,5 +5,5 @@ namespace VK.Blocks.AI.Eidos;
 /// </summary>
 public interface IVKProviderCapabilityDetector
 {
-    VKAIEidosProviderCapabilities DetectCapabilities(VKAIProviderType? provider, string? modelId);
+    VKNegotiationCapabilities DetectCapabilities(VKAIProviderType? provider, string? modelId);
 }

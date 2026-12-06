@@ -22,8 +22,9 @@ internal sealed partial class ImageGenerationFeature
         _ = options;
         VKAIMEAIBlock.TryAddDefaultAndKeyedClient<IImageGenerator>(
             services,
-            static (providerOptions, _, sp) => AIMEAIClientFactory.CreateImageGenerator(providerOptions, sp));
+            static (providerOptions, rootOptions, sp) =>
+                AIMEAIClientFactory.CreateImageGenerator(providerOptions, rootOptions.ChainSettings, sp));
 
-        services.Replace(ServiceDescriptor.Scoped<IVKImageGenerationEngine, DefaultImageGenerationEngine>());
+        VKAIMEAIBlock.ReplaceContractFallbackOrAdd<IVKImageGenerationEngine, DefaultImageGenerationEngine>(services, ServiceLifetime.Scoped);
     }
 }

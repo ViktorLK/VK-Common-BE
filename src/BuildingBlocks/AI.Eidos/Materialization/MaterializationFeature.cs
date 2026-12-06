@@ -1,3 +1,4 @@
+using System;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using VK.Blocks.AI.Eidos.Materialization.Internal;
@@ -12,15 +13,13 @@ internal sealed partial class MaterializationFeature // [AP.01]
     {
         services.TryAddSingleton<IVKMaterializationValidator, DefaultMaterializationValidator>();
         services.TryAddSingleton<IVKMaterializationBinder, DefaultMaterializationBinder>();
-        services.TryAddSingleton<IVKMaterializationRepairService, DefaultMaterializationRepairService>();
-        services.TryAddSingleton<IVKMaterializationRetryPolicy, DefaultMaterializationRetryPolicy>();
     }
 
     static partial void ValidateFeatureCustom(VKMaterializationOptions options, System.Collections.Generic.List<string> failures)
     {
-        if (options.MaxRepairAttempts < 0)
+        if (!Enum.IsDefined(options.ToleranceMode))
         {
-            failures.Add("MaxRepairAttempts cannot be negative.");
+            failures.Add("ToleranceMode must be a defined VKMaterializationToleranceMode value.");
         }
     }
 }

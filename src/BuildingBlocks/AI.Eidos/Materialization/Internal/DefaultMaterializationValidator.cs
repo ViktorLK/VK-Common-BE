@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
@@ -7,7 +8,7 @@ namespace VK.Blocks.AI.Eidos.Materialization.Internal;
 
 internal sealed class DefaultMaterializationValidator : IVKMaterializationValidator // [AP.01]
 {
-    private const int MaxValidationDepth = 10;
+    private const int MaxValidationDepth = 32;
 
     public VKResult<VKMaterializationValidationResult> Validate(string rawJson, VKAIEidosSchema schema)
     {
@@ -18,59 +19,67 @@ internal sealed class DefaultMaterializationValidator : IVKMaterializationValida
         {
             using var doc = JsonDocument.Parse(rawJson);
             var root = doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Object)
-            {
-                return VKResult.Success(VKMaterializationValidationResult.Failure(
-                [
-                    new VKMaterializationValidationError
-                    {
-                        Category = VKMaterializationErrorCategory.TypeMismatch,
-                        PropertyPath = "$",
-                        Expected = "object",
-                        Actual = root.ValueKind.ToString(),
-                        Message = "Root element is not a JSON object."
-                    }
-                ]));
-            }
-
             var structuredErrors = new List<VKMaterializationValidationError>();
 
-            // 1. Validate root required properties
-            foreach (var prop in schema.RequiredProperties)
-            {
-                if (!root.TryGetProperty(prop, out _))
-                {
-                    structuredErrors.Add(new VKMaterializationValidationError
-                    {
-                        Category = VKMaterializationErrorCategory.MissingRequired,
-                        PropertyPath = prop,
-                        Message = $"Missing required property '{prop}'."
-                    });
-                }
-            }
-
-            // 2. Validate against schema definition
             if (!string.IsNullOrWhiteSpace(schema.RawJsonSchema))
             {
                 try
                 {
                     using var schemaDoc = JsonDocument.Parse(schema.RawJsonSchema);
-                    var schemaRoot = schemaDoc.RootElement;
+                    var schemaRoot = ResolveSchemaNode(schemaDoc.RootElement, schemaDoc.RootElement);
 
-                    // Handle Tagged Union / oneOf with Discriminator
-                    if (schemaRoot.TryGetProperty("oneOf", out var oneOfElem) && oneOfElem.ValueKind == JsonValueKind.Array)
+                    if (root.ValueKind == JsonValueKind.Array && IsArrayRootSchema(schemaRoot))
                     {
-                        ValidateUnion(root, schemaRoot, oneOfElem, structuredErrors);
+                        ValidateElementAgainstSchema(root, schemaRoot, schemaDoc.RootElement, structuredErrors, "$", 0);
+                    }
+                    else if (root.ValueKind != JsonValueKind.Object)
+                    {
+                        structuredErrors.Add(new VKMaterializationValidationError
+                        {
+                            Category = VKMaterializationErrorCategory.TypeMismatch,
+                            PropertyPath = "$",
+                            Expected = IsArrayRootSchema(schemaRoot) ? "array" : "object",
+                            Actual = root.ValueKind.ToString(),
+                            Message = $"Root element kind '{root.ValueKind}' does not match expected root schema."
+                        });
                     }
                     else
                     {
-                        ValidateObjectProperties(root, schemaRoot, structuredErrors, string.Empty, 0);
+                        ValidateRootRequiredProperties(root, schema.RequiredProperties, structuredErrors);
+
+                        if (schemaRoot.TryGetProperty("oneOf", out var oneOfElem) && oneOfElem.ValueKind == JsonValueKind.Array)
+                        {
+                            ValidateUnion(root, schemaDoc.RootElement, schemaRoot, oneOfElem, structuredErrors);
+                        }
+                        else
+                        {
+                            ValidateObjectProperties(root, schemaRoot, schemaDoc.RootElement, structuredErrors, string.Empty, 0);
+                        }
                     }
                 }
                 catch (JsonException ex)
                 {
                     return VKResult.Failure<VKMaterializationValidationResult>(VKAIEidosErrors.Schema.MalformedJsonSchema(ex.Message));
                 }
+            }
+            else
+            {
+                if (root.ValueKind != JsonValueKind.Object)
+                {
+                    return VKResult.Success(VKMaterializationValidationResult.Failure(
+                    [
+                        new VKMaterializationValidationError
+                        {
+                            Category = VKMaterializationErrorCategory.TypeMismatch,
+                            PropertyPath = "$",
+                            Expected = "object",
+                            Actual = root.ValueKind.ToString(),
+                            Message = "Root element is not a JSON object."
+                        }
+                    ]));
+                }
+
+                ValidateRootRequiredProperties(root, schema.RequiredProperties, structuredErrors);
             }
 
             if (structuredErrors.Count > 0)
@@ -95,8 +104,50 @@ internal sealed class DefaultMaterializationValidator : IVKMaterializationValida
         }
     }
 
+    private static void ValidateRootRequiredProperties(
+        JsonElement root,
+        IReadOnlyList<string> requiredProperties,
+        List<VKMaterializationValidationError> structuredErrors)
+    {
+        foreach (var prop in requiredProperties)
+        {
+            if (!root.TryGetProperty(prop, out _))
+            {
+                structuredErrors.Add(new VKMaterializationValidationError
+                {
+                    Category = VKMaterializationErrorCategory.MissingRequired,
+                    PropertyPath = prop,
+                    Message = $"Missing required property '{prop}'."
+                });
+            }
+        }
+    }
+
+    private static bool IsArrayRootSchema(JsonElement schemaRoot)
+    {
+        if (schemaRoot.ValueKind != JsonValueKind.Object || !schemaRoot.TryGetProperty("type", out var typeProp))
+        {
+            return false;
+        }
+
+        if (typeProp.ValueKind == JsonValueKind.String)
+        {
+            return string.Equals(typeProp.GetString(), "array", StringComparison.Ordinal);
+        }
+
+        if (typeProp.ValueKind == JsonValueKind.Array)
+        {
+            return typeProp.EnumerateArray().Any(t =>
+                t.ValueKind == JsonValueKind.String &&
+                string.Equals(t.GetString(), "array", StringComparison.Ordinal));
+        }
+
+        return false;
+    }
+
     private static void ValidateUnion(
         JsonElement root,
+        JsonElement documentRoot,
         JsonElement schemaRoot,
         JsonElement oneOfElem,
         List<VKMaterializationValidationError> structuredErrors)
@@ -136,14 +187,17 @@ internal sealed class DefaultMaterializationValidator : IVKMaterializationValida
         var discVal = discValElem.GetString();
         JsonElement? matchingBranch = null;
 
-        foreach (var branch in oneOfElem.EnumerateArray())
+        foreach (var rawBranch in oneOfElem.EnumerateArray())
         {
+            var branch = ResolveSchemaNode(rawBranch, documentRoot);
             if (branch.TryGetProperty("properties", out var branchProps) &&
                 branchProps.TryGetProperty(discPropName, out var branchDiscProp) &&
                 branchDiscProp.TryGetProperty("enum", out var enumArr) &&
                 enumArr.ValueKind == JsonValueKind.Array)
             {
-                if (enumArr.EnumerateArray().Any(e => string.Equals(e.GetString(), discVal, System.StringComparison.OrdinalIgnoreCase)))
+                if (enumArr.EnumerateArray().Any(e =>
+                        e.ValueKind == JsonValueKind.String &&
+                        string.Equals(e.GetString(), discVal, StringComparison.OrdinalIgnoreCase)))
                 {
                     matchingBranch = branch;
                     break;
@@ -163,17 +217,27 @@ internal sealed class DefaultMaterializationValidator : IVKMaterializationValida
             return;
         }
 
-        ValidateObjectProperties(root, matchingBranch.Value, structuredErrors, string.Empty, 0);
+        ValidateObjectProperties(root, matchingBranch.Value, documentRoot, structuredErrors, string.Empty, 0);
     }
 
     private static void ValidateObjectProperties(
         JsonElement root,
-        JsonElement targetSchemaNode,
+        JsonElement rawTargetSchemaNode,
+        JsonElement documentRoot,
         List<VKMaterializationValidationError> structuredErrors,
         string currentPath = "",
         int depth = 0)
     {
-        if (depth > MaxValidationDepth) return;
+        if (depth > MaxValidationDepth)
+        {
+            return;
+        }
+
+        var targetSchemaNode = ResolveSchemaNode(rawTargetSchemaNode, documentRoot);
+        if (targetSchemaNode.ValueKind != JsonValueKind.Object)
+        {
+            return;
+        }
 
         bool strictNoAdditional = targetSchemaNode.TryGetProperty("additionalProperties", out var addPropElem) &&
                                   addPropElem.ValueKind == JsonValueKind.False;
@@ -182,7 +246,7 @@ internal sealed class DefaultMaterializationValidator : IVKMaterializationValida
         {
             foreach (var reqItem in branchRequired.EnumerateArray())
             {
-                var reqPropName = reqItem.GetString();
+                var reqPropName = reqItem.ValueKind == JsonValueKind.String ? reqItem.GetString() : null;
                 if (reqPropName is not null && !root.TryGetProperty(reqPropName, out _))
                 {
                     var fullReqPath = string.IsNullOrEmpty(currentPath) ? reqPropName : $"{currentPath}.{reqPropName}";
@@ -206,21 +270,17 @@ internal sealed class DefaultMaterializationValidator : IVKMaterializationValida
             {
                 var fullPropPath = string.IsNullOrEmpty(currentPath) ? prop.Name : $"{currentPath}.{prop.Name}";
 
-                if (propertiesElement.TryGetProperty(prop.Name, out var schemaPropDef))
+                if (propertiesElement.TryGetProperty(prop.Name, out var rawSchemaPropDef))
                 {
+                    var schemaPropDef = ResolveSchemaNode(rawSchemaPropDef, documentRoot);
+
                     bool isPropRequired = targetSchemaNode.TryGetProperty("required", out var reqArray) &&
                                           reqArray.ValueKind == JsonValueKind.Array &&
-                                          reqArray.EnumerateArray().Any(r => r.GetString() == prop.Name);
+                                          reqArray.EnumerateArray().Any(r => r.ValueKind == JsonValueKind.String && r.GetString() == prop.Name);
 
-                    // Null value check for nullable/optional properties
                     if (prop.Value.ValueKind == JsonValueKind.Null)
                     {
-                        bool isNullable = !isPropRequired ||
-                                          (schemaPropDef.TryGetProperty("nullable", out var nullElem) && nullElem.ValueKind == JsonValueKind.True) ||
-                                          (schemaPropDef.TryGetProperty("type", out var typeArrElem) &&
-                                           typeArrElem.ValueKind == JsonValueKind.Array &&
-                                           typeArrElem.EnumerateArray().Any(t => t.GetString() == "null"));
-
+                        bool isNullable = !isPropRequired || IsSchemaNodeNullable(schemaPropDef);
                         if (!isNullable)
                         {
                             structuredErrors.Add(new VKMaterializationValidationError
@@ -235,80 +295,26 @@ internal sealed class DefaultMaterializationValidator : IVKMaterializationValida
                         continue;
                     }
 
-                    // Type matching check (handles string or array type definition)
-                    if (schemaPropDef.TryGetProperty("type", out var expectedTypeElem))
-                    {
-                        if (expectedTypeElem.ValueKind == JsonValueKind.String)
-                        {
-                            var expectedType = expectedTypeElem.GetString();
-                            if (!IsTypeMatch(prop.Value.ValueKind, expectedType))
-                            {
-                                structuredErrors.Add(new VKMaterializationValidationError
-                                {
-                                    Category = VKMaterializationErrorCategory.TypeMismatch,
-                                    PropertyPath = fullPropPath,
-                                    Expected = expectedType,
-                                    Actual = prop.Value.ValueKind.ToString(),
-                                    Message = $"Property '{fullPropPath}' kind '{prop.Value.ValueKind}' does not match expected JSON type '{expectedType}'."
-                                });
-                            }
-                        }
-                        else if (expectedTypeElem.ValueKind == JsonValueKind.Array)
-                        {
-                            var allowedTypes = expectedTypeElem.EnumerateArray().Select(t => t.GetString()).OfType<string>().ToList();
-                            if (!allowedTypes.Any(t => IsTypeMatch(prop.Value.ValueKind, t)))
-                            {
-                                structuredErrors.Add(new VKMaterializationValidationError
-                                {
-                                    Category = VKMaterializationErrorCategory.TypeMismatch,
-                                    PropertyPath = fullPropPath,
-                                    Expected = string.Join(" | ", allowedTypes),
-                                    Actual = prop.Value.ValueKind.ToString(),
-                                    Message = $"Property '{fullPropPath}' kind '{prop.Value.ValueKind}' does not match any allowed JSON type in [{string.Join(", ", allowedTypes)}]."
-                                });
-                            }
-                        }
-                    }
+                    ValidateTypeConstraint(prop.Value, schemaPropDef, fullPropPath, "Property", structuredErrors);
+                    ValidateEnumConstraint(prop.Value, schemaPropDef, fullPropPath, structuredErrors);
 
-                    // Enum constraints check
-                    if (schemaPropDef.TryGetProperty("enum", out var enumElement) &&
-                        enumElement.ValueKind == JsonValueKind.Array)
-                    {
-                        var actualValue = prop.Value.ValueKind == JsonValueKind.String ? prop.Value.GetString() : prop.Value.GetRawText();
-                        var allowedEnums = enumElement.EnumerateArray()
-                            .Select(e => e.GetString())
-                            .OfType<string>()
-                            .ToList();
-
-                        if (actualValue is null || !allowedEnums.Contains(actualValue))
-                        {
-                            structuredErrors.Add(new VKMaterializationValidationError
-                            {
-                                Category = VKMaterializationErrorCategory.ConstraintViolation,
-                                PropertyPath = fullPropPath,
-                                Expected = string.Join(", ", allowedEnums),
-                                Actual = actualValue ?? "null",
-                                Message = $"Property '{fullPropPath}' value '{actualValue ?? "null"}' is not in allowed enum values: [{string.Join(", ", allowedEnums)}]."
-                            });
-                        }
-                    }
-
-                    // Recursive nested object validation
                     if (prop.Value.ValueKind == JsonValueKind.Object && schemaPropDef.ValueKind == JsonValueKind.Object)
                     {
-                        ValidateObjectProperties(prop.Value, schemaPropDef, structuredErrors, fullPropPath, depth + 1);
+                        ValidateObjectProperties(prop.Value, schemaPropDef, documentRoot, structuredErrors, fullPropPath, depth + 1);
                     }
-                    // Recursive nested array validation
                     else if (prop.Value.ValueKind == JsonValueKind.Array &&
-                             schemaPropDef.TryGetProperty("items", out var itemsSchema) &&
-                             itemsSchema.ValueKind == JsonValueKind.Object)
+                             schemaPropDef.TryGetProperty("items", out var rawItemsSchema))
                     {
-                        var itemIdx = 0;
-                        foreach (var itemElement in prop.Value.EnumerateArray())
+                        var itemsSchema = ResolveSchemaNode(rawItemsSchema, documentRoot);
+                        if (itemsSchema.ValueKind == JsonValueKind.Object)
                         {
-                            var itemPath = $"{fullPropPath}[{itemIdx}]";
-                            ValidateElementAgainstSchema(itemElement, itemsSchema, structuredErrors, itemPath, depth + 1);
-                            itemIdx++;
+                            var itemIdx = 0;
+                            foreach (var itemElement in prop.Value.EnumerateArray())
+                            {
+                                var itemPath = $"{fullPropPath}[{itemIdx}]";
+                                ValidateElementAgainstSchema(itemElement, itemsSchema, documentRoot, structuredErrors, itemPath, depth + 1);
+                                itemIdx++;
+                            }
                         }
                     }
                 }
@@ -327,20 +333,26 @@ internal sealed class DefaultMaterializationValidator : IVKMaterializationValida
 
     private static void ValidateElementAgainstSchema(
         JsonElement element,
-        JsonElement schemaNode,
+        JsonElement rawSchemaNode,
+        JsonElement documentRoot,
         List<VKMaterializationValidationError> structuredErrors,
         string currentPath,
         int depth)
     {
-        if (depth > MaxValidationDepth) return;
+        if (depth > MaxValidationDepth)
+        {
+            return;
+        }
+
+        var schemaNode = ResolveSchemaNode(rawSchemaNode, documentRoot);
+        if (schemaNode.ValueKind != JsonValueKind.Object)
+        {
+            return;
+        }
 
         if (element.ValueKind == JsonValueKind.Null)
         {
-            bool isNullable = (schemaNode.TryGetProperty("nullable", out var nullElem) && nullElem.ValueKind == JsonValueKind.True) ||
-                              (schemaNode.TryGetProperty("type", out var typeArrElem) &&
-                               typeArrElem.ValueKind == JsonValueKind.Array &&
-                               typeArrElem.EnumerateArray().Any(t => t.GetString() == "null"));
-            if (!isNullable)
+            if (!IsSchemaNodeNullable(schemaNode))
             {
                 structuredErrors.Add(new VKMaterializationValidationError
                 {
@@ -354,64 +366,189 @@ internal sealed class DefaultMaterializationValidator : IVKMaterializationValida
             return;
         }
 
-        if (schemaNode.TryGetProperty("type", out var expectedTypeElem))
-        {
-            if (expectedTypeElem.ValueKind == JsonValueKind.String)
-            {
-                var expectedType = expectedTypeElem.GetString();
-                if (!IsTypeMatch(element.ValueKind, expectedType))
-                {
-                    structuredErrors.Add(new VKMaterializationValidationError
-                    {
-                        Category = VKMaterializationErrorCategory.TypeMismatch,
-                        PropertyPath = currentPath,
-                        Expected = expectedType,
-                        Actual = element.ValueKind.ToString(),
-                        Message = $"Item at '{currentPath}' kind '{element.ValueKind}' does not match expected JSON type '{expectedType}'."
-                    });
-                }
-            }
-            else if (expectedTypeElem.ValueKind == JsonValueKind.Array)
-            {
-                var allowedTypes = expectedTypeElem.EnumerateArray().Select(t => t.GetString()).OfType<string>().ToList();
-                if (!allowedTypes.Any(t => IsTypeMatch(element.ValueKind, t)))
-                {
-                    structuredErrors.Add(new VKMaterializationValidationError
-                    {
-                        Category = VKMaterializationErrorCategory.TypeMismatch,
-                        PropertyPath = currentPath,
-                        Expected = string.Join(" | ", allowedTypes),
-                        Actual = element.ValueKind.ToString(),
-                        Message = $"Item at '{currentPath}' kind '{element.ValueKind}' does not match any allowed JSON type in [{string.Join(", ", allowedTypes)}]."
-                    });
-                }
-            }
-        }
+        ValidateTypeConstraint(element, schemaNode, currentPath, "Item", structuredErrors);
+        ValidateEnumConstraint(element, schemaNode, currentPath, structuredErrors);
 
         if (element.ValueKind == JsonValueKind.Object)
         {
-            ValidateObjectProperties(element, schemaNode, structuredErrors, currentPath, depth + 1);
+            ValidateObjectProperties(element, schemaNode, documentRoot, structuredErrors, currentPath, depth + 1);
         }
         else if (element.ValueKind == JsonValueKind.Array &&
-                 schemaNode.TryGetProperty("items", out var nestedItemsSchema) &&
-                 nestedItemsSchema.ValueKind == JsonValueKind.Object)
+                 schemaNode.TryGetProperty("items", out var rawNestedItemsSchema))
         {
-            var itemIdx = 0;
-            foreach (var childElement in element.EnumerateArray())
+            var nestedItemsSchema = ResolveSchemaNode(rawNestedItemsSchema, documentRoot);
+            if (nestedItemsSchema.ValueKind == JsonValueKind.Object)
             {
-                var itemPath = $"{currentPath}[{itemIdx}]";
-                ValidateElementAgainstSchema(childElement, nestedItemsSchema, structuredErrors, itemPath, depth + 1);
-                itemIdx++;
+                var itemIdx = 0;
+                foreach (var childElement in element.EnumerateArray())
+                {
+                    var itemPath = $"{currentPath}[{itemIdx}]";
+                    ValidateElementAgainstSchema(childElement, nestedItemsSchema, documentRoot, structuredErrors, itemPath, depth + 1);
+                    itemIdx++;
+                }
             }
         }
     }
 
-    private static bool IsTypeMatch(JsonValueKind kind, string? expectedType)
+    private static void ValidateTypeConstraint(
+        JsonElement element,
+        JsonElement schemaNode,
+        string path,
+        string targetLabel,
+        List<VKMaterializationValidationError> structuredErrors)
     {
+        if (!schemaNode.TryGetProperty("type", out var expectedTypeElem))
+        {
+            return;
+        }
+
+        if (expectedTypeElem.ValueKind == JsonValueKind.String)
+        {
+            var expectedType = expectedTypeElem.GetString();
+            if (!IsTypeMatch(element, expectedType))
+            {
+                structuredErrors.Add(new VKMaterializationValidationError
+                {
+                    Category = VKMaterializationErrorCategory.TypeMismatch,
+                    PropertyPath = path,
+                    Expected = expectedType,
+                    Actual = element.ValueKind.ToString(),
+                    Message = $"{targetLabel} '{path}' kind '{element.ValueKind}' does not match expected JSON type '{expectedType}'."
+                });
+            }
+        }
+        else if (expectedTypeElem.ValueKind == JsonValueKind.Array)
+        {
+            var allowedTypes = expectedTypeElem.EnumerateArray()
+                .Where(t => t.ValueKind == JsonValueKind.String)
+                .Select(t => t.GetString())
+                .OfType<string>()
+                .ToList();
+
+            if (!allowedTypes.Any(t => IsTypeMatch(element, t)))
+            {
+                structuredErrors.Add(new VKMaterializationValidationError
+                {
+                    Category = VKMaterializationErrorCategory.TypeMismatch,
+                    PropertyPath = path,
+                    Expected = string.Join(" | ", allowedTypes),
+                    Actual = element.ValueKind.ToString(),
+                    Message = $"{targetLabel} '{path}' kind '{element.ValueKind}' does not match any allowed JSON type in [{string.Join(", ", allowedTypes)}]."
+                });
+            }
+        }
+    }
+
+    private static void ValidateEnumConstraint(
+        JsonElement element,
+        JsonElement schemaNode,
+        string path,
+        List<VKMaterializationValidationError> structuredErrors)
+    {
+        if (!schemaNode.TryGetProperty("enum", out var enumElement) || enumElement.ValueKind != JsonValueKind.Array)
+        {
+            return;
+        }
+
+        var actualValue = element.ValueKind == JsonValueKind.String
+            ? element.GetString()
+            : element.GetRawText();
+
+        var allowedEnums = enumElement.EnumerateArray()
+            .Select(e => e.ValueKind == JsonValueKind.String ? e.GetString() : e.GetRawText())
+            .OfType<string>()
+            .ToList();
+
+        if (actualValue is null || !allowedEnums.Contains(actualValue, StringComparer.Ordinal))
+        {
+            structuredErrors.Add(new VKMaterializationValidationError
+            {
+                Category = VKMaterializationErrorCategory.ConstraintViolation,
+                PropertyPath = path,
+                Expected = string.Join(", ", allowedEnums),
+                Actual = actualValue ?? "null",
+                Message = $"Property '{path}' value '{actualValue ?? "null"}' is not in allowed enum values: [{string.Join(", ", allowedEnums)}]."
+            });
+        }
+    }
+
+    private static bool IsSchemaNodeNullable(JsonElement schemaNode)
+    {
+        if (schemaNode.TryGetProperty("nullable", out var nullElem) && nullElem.ValueKind == JsonValueKind.True)
+        {
+            return true;
+        }
+
+        if (schemaNode.TryGetProperty("type", out var typeElem))
+        {
+            if (typeElem.ValueKind == JsonValueKind.String &&
+                string.Equals(typeElem.GetString(), "null", StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            if (typeElem.ValueKind == JsonValueKind.Array &&
+                typeElem.EnumerateArray().Any(t => t.ValueKind == JsonValueKind.String && t.GetString() == "null"))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static JsonElement ResolveSchemaNode(JsonElement node, JsonElement documentRoot, int refDepth = 0)
+    {
+        if (refDepth > 8 || node.ValueKind != JsonValueKind.Object)
+        {
+            return node;
+        }
+
+        if (node.TryGetProperty("$ref", out var refElem) &&
+            refElem.ValueKind == JsonValueKind.String &&
+            TryResolveJsonPointer(documentRoot, refElem.GetString(), out var resolved))
+        {
+            return ResolveSchemaNode(resolved, documentRoot, refDepth + 1);
+        }
+
+        return node;
+    }
+
+    private static bool TryResolveJsonPointer(JsonElement documentRoot, string? pointer, out JsonElement target)
+    {
+        target = default;
+        if (string.IsNullOrWhiteSpace(pointer) || !pointer.StartsWith("#/", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var current = documentRoot;
+        var segments = pointer[2..].Split('/');
+        foreach (var rawSegment in segments)
+        {
+            var segment = rawSegment.Replace("~1", "/", StringComparison.Ordinal).Replace("~0", "~", StringComparison.Ordinal);
+            if (current.ValueKind != JsonValueKind.Object || !current.TryGetProperty(segment, out var next))
+            {
+                return false;
+            }
+
+            current = next;
+        }
+
+        target = current;
+        return true;
+    }
+
+    private static bool IsTypeMatch(JsonElement element, string? expectedType)
+    {
+        var kind = element.ValueKind;
         return expectedType switch
         {
             "string" => kind == JsonValueKind.String,
-            "number" or "integer" => kind == JsonValueKind.Number,
+            "number" => kind == JsonValueKind.Number,
+            "integer" => kind == JsonValueKind.Number &&
+                         (element.TryGetInt64(out _) ||
+                          (element.TryGetDecimal(out var d) && d == decimal.Truncate(d))),
             "boolean" => kind == JsonValueKind.True || kind == JsonValueKind.False,
             "array" => kind == JsonValueKind.Array,
             "object" => kind == JsonValueKind.Object,

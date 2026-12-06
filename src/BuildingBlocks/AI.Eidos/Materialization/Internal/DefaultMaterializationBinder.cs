@@ -91,7 +91,7 @@ internal sealed class DefaultMaterializationBinder(IVKJsonSerializer jsonSeriali
             return false;
         }
 
-        error = default;
+        error = VKError.None;
         return true;
     }
 }

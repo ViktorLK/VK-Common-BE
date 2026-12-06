@@ -22,13 +22,15 @@ internal sealed partial class AudioFeature
         _ = options;
         VKAIMEAIBlock.TryAddDefaultAndKeyedClient<ITextToSpeechClient>(
             services,
-            static (providerOptions, _, sp) => AIMEAIClientFactory.CreateTextToSpeechClient(providerOptions, sp));
+            static (providerOptions, rootOptions, sp) =>
+                AIMEAIClientFactory.CreateTextToSpeechClient(providerOptions, rootOptions.ChainSettings, sp));
 
         VKAIMEAIBlock.TryAddDefaultAndKeyedClient<ISpeechToTextClient>(
             services,
-            static (providerOptions, _, sp) => AIMEAIClientFactory.CreateSpeechToTextClient(providerOptions, sp));
+            static (providerOptions, rootOptions, sp) =>
+                AIMEAIClientFactory.CreateSpeechToTextClient(providerOptions, rootOptions.ChainSettings, sp));
 
-        services.Replace(ServiceDescriptor.Scoped<IVKSpeechEngine, DefaultSpeechEngine>());
-        services.Replace(ServiceDescriptor.Scoped<IVKTranscriptionEngine, DefaultTranscriptionEngine>());
+        VKAIMEAIBlock.ReplaceContractFallbackOrAdd<IVKSpeechEngine, DefaultSpeechEngine>(services, ServiceLifetime.Scoped);
+        VKAIMEAIBlock.ReplaceContractFallbackOrAdd<IVKTranscriptionEngine, DefaultTranscriptionEngine>(services, ServiceLifetime.Scoped);
     }
 }

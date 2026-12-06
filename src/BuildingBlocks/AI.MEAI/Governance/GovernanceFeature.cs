@@ -16,7 +16,7 @@ internal sealed partial class GovernanceFeature
     static partial void RegisterFeatureCustom(IServiceCollection services, VKAIMEAIGovernanceOptions options)
     {
         _ = options;
-        VKAIMEAIBlock.ReplaceIfFallbackOrAddSingleton<IVKTokenCounter, TiktokenTokenCounter>(services);
-        services.TryAddSingleton<IVKTokenizer, TiktokenTokenCounter>();
+        VKAIMEAIBlock.ReplaceContractFallbackOrAdd<IVKTokenCounter, TiktokenTokenCounter>(services, ServiceLifetime.Singleton);
+        VKAIMEAIBlock.ReplaceContractFallbackOrAdd<IVKTokenizer, TiktokenTokenCounter>(services, ServiceLifetime.Singleton);
     }
 }

@@ -62,8 +62,7 @@ internal static class ChatMessageMapper
                             contents.Add(imageData!);
                         }
                         else if (Uri.TryCreate(ip.ImageSource, UriKind.Absolute, out var imageUri) &&
-                                 imageUri.Scheme != "data" &&
-                                 (imageUri.Scheme == Uri.UriSchemeHttp || imageUri.Scheme == Uri.UriSchemeHttps || imageUri.Scheme == Uri.UriSchemeFile))
+                                 (imageUri.Scheme == Uri.UriSchemeHttp || imageUri.Scheme == Uri.UriSchemeHttps))
                         {
                             contents.Add(new UriContent(imageUri, defaultImageMime));
                         }
@@ -88,8 +87,7 @@ internal static class ChatMessageMapper
                             contents.Add(audioData!);
                         }
                         else if (Uri.TryCreate(ap.AudioSource, UriKind.Absolute, out var audioUri) &&
-                                 audioUri.Scheme != "data" &&
-                                 (audioUri.Scheme == Uri.UriSchemeHttp || audioUri.Scheme == Uri.UriSchemeHttps || audioUri.Scheme == Uri.UriSchemeFile))
+                                 (audioUri.Scheme == Uri.UriSchemeHttp || audioUri.Scheme == Uri.UriSchemeHttps))
                         {
                             contents.Add(new UriContent(audioUri, defaultAudioMime));
                         }
@@ -114,8 +112,7 @@ internal static class ChatMessageMapper
                             contents.Add(fileData!);
                         }
                         else if (Uri.TryCreate(fp.FileSource, UriKind.Absolute, out var fileUri) &&
-                                 fileUri.Scheme != "data" &&
-                                 (fileUri.Scheme == Uri.UriSchemeHttp || fileUri.Scheme == Uri.UriSchemeHttps || fileUri.Scheme == Uri.UriSchemeFile))
+                                 (fileUri.Scheme == Uri.UriSchemeHttp || fileUri.Scheme == Uri.UriSchemeHttps))
                         {
                             contents.Add(new UriContent(fileUri, defaultFileMime));
                         }
@@ -305,8 +302,10 @@ internal static class ChatMessageMapper
         VKChatMessage message;
         if (response.Messages is { Count: > 0 })
         {
-            message = MapToVK(response.Messages[0], response.ModelId);
-            if (string.IsNullOrEmpty(message.Content) && !string.IsNullOrEmpty(response.Text))
+            var targetMessage = response.Messages.LastOrDefault(static m => m.Role == ChatRole.Assistant)
+                ?? response.Messages[^1];
+            message = MapToVK(targetMessage, response.ModelId);
+            if (string.IsNullOrEmpty(message.Content) && response.Messages.Count == 1 && !string.IsNullOrEmpty(response.Text))
             {
                 message = message with { Content = response.Text };
             }

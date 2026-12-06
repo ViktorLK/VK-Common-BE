@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.AI;
@@ -31,19 +32,20 @@ internal sealed class AuditChatClient : DelegatingChatClient
         CancellationToken cancellationToken = default)
     {
         var startTimestamp = _timeProvider.GetTimestamp();
+        var traceId = Activity.Current?.TraceId.ToString();
         try
         {
             var response = await base.GetResponseAsync(messages, options, cancellationToken).ConfigureAwait(false);
             var durationMs = _timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
             var promptTokens = response.Usage?.InputTokenCount ?? 0;
             var completionTokens = response.Usage?.OutputTokenCount ?? 0;
-            _logger.ChatCompleted(durationMs, response.ModelId, promptTokens, completionTokens);
+            _logger.ChatCompleted(durationMs, response.ModelId, promptTokens, completionTokens, traceId);
             return response;
         }
         catch (Exception ex)
         {
             var durationMs = _timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
-            _logger.ChatFailed(ex, durationMs);
+            _logger.ChatFailed(ex, durationMs, traceId);
             throw;
         }
     }
@@ -54,6 +56,7 @@ internal sealed class AuditChatClient : DelegatingChatClient
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         var startTimestamp = _timeProvider.GetTimestamp();
+        var traceId = Activity.Current?.TraceId.ToString();
         IAsyncEnumerator<ChatResponseUpdate> enumerator;
         try
         {
@@ -61,21 +64,72 @@ internal sealed class AuditChatClient : DelegatingChatClient
         }
         catch (Exception ex)
         {
-            _logger.StreamingInitFailed(ex);
+            _logger.StreamingInitFailed(ex, traceId);
             throw;
         }
 
+        long promptTokens = 0;
+        long completionTokens = 0;
+        bool completed = false;
+        bool failed = false;
+
         try
         {
-            while (await enumerator.MoveNextAsync().ConfigureAwait(false))
+            while (true)
             {
-                yield return enumerator.Current;
+                bool hasNext;
+                try
+                {
+                    hasNext = await enumerator.MoveNextAsync().ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    failed = true;
+                    var cancelDurationMs = _timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
+                    _logger.ChatCancelled(cancelDurationMs, traceId);
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    failed = true;
+                    var failDurationMs = _timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
+                    _logger.ChatFailed(ex, failDurationMs, traceId);
+                    throw;
+                }
+
+                if (!hasNext)
+                {
+                    break;
+                }
+
+                var current = enumerator.Current;
+                if (current.Contents is not null)
+                {
+                    foreach (var content in current.Contents)
+                    {
+                        if (content is UsageContent uc && uc.Details is not null)
+                        {
+                            promptTokens = uc.Details.InputTokenCount ?? promptTokens;
+                            completionTokens = uc.Details.OutputTokenCount ?? completionTokens;
+                        }
+                    }
+                }
+
+                yield return current;
             }
+
+            completed = true;
             var durationMs = _timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
-            _logger.StreamingCompleted(durationMs);
+            _logger.StreamingCompleted(durationMs, promptTokens, completionTokens, traceId);
         }
         finally
         {
+            if (!completed && !failed)
+            {
+                var abortDurationMs = _timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
+                _logger.StreamingAborted(abortDurationMs, promptTokens, completionTokens, traceId);
+            }
+
             await enumerator.DisposeAsync().ConfigureAwait(false);
         }
     }

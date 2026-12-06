@@ -9,7 +9,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Schema;
 using System.Text.Json.Serialization;
-using Microsoft.Extensions.Options;
 using VK.Blocks.Core;
 
 namespace VK.Blocks.AI.Eidos.Schema.Internal;
@@ -58,9 +57,9 @@ internal sealed class DefaultSchemaFactory : IVKSchemaFactory
     private readonly BoundedCache<string, VKAIEidosSchema> _schemaCache;
     private readonly VKSchemaOptions _options;
 
-    public DefaultSchemaFactory(IOptions<VKSchemaOptions> options)
+    public DefaultSchemaFactory(VKSchemaOptions options)
     {
-        _options = VKGuard.NotNull(options).Value;
+        _options = VKGuard.NotNull(options);
         _schemaCache = new BoundedCache<string, VKAIEidosSchema>(_options.MaxCachedSchemas, StringComparer.Ordinal);
     }
 
