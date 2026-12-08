@@ -23,6 +23,6 @@ internal sealed partial class EmbeddingsFeature
             static (providerOptions, rootOptions, sp) =>
                 AIMEAIClientFactory.CreateEmbeddingGenerator(providerOptions, rootOptions.ChainSettings, sp));
 
-        services.Replace(ServiceDescriptor.Scoped<IVKEmbeddingsEngine, DefaultEmbeddingsEngine>());
+        VKAIMEAIBlock.ReplaceContractFallbackOrAdd<IVKEmbeddingsEngine, DefaultEmbeddingsEngine>(services, ServiceLifetime.Scoped);
     }
 }

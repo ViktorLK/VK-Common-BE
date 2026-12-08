@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -13,19 +12,22 @@ namespace VK.Blocks.AI.Psyche.EFCore.Echo.Internal;
 
 /// <summary>
 /// EFCore implementation of Psyche's <see cref="IVKEchoStore"/>.
-/// Supports high-performance 2-phase retrieval with EF Core Compiled Queries (zero LINQ-compilation allocation).
-/// Follows AP.01 (sealed class default) and CS.03.
+/// Supports high-performance 2-phase retrieval with EF Core Compiled Queries (zero LINQ-compilation allocation)
+/// and idempotent tenant-filtered deletion.
+/// Follows AP.01 (sealed class default), CS.03, CS.04, CS.06, and OR.02.
 /// </summary>
 [VKTrace("psyche.efcore.echo_store")]
 internal sealed class EchoStore(
     DbContext dbContext,
     IVKEntityRepository<VKPsycheEchoEntity> repository,
     IVKUnitOfWork unitOfWork,
+    TimeProvider timeProvider,
     ILogger<EchoStore> logger) : IVKEchoStore
 {
     private readonly DbContext _dbContext = VKGuard.NotNull(dbContext);
     private readonly IVKEntityRepository<VKPsycheEchoEntity> _repository = VKGuard.NotNull(repository);
     private readonly IVKUnitOfWork _unitOfWork = VKGuard.NotNull(unitOfWork);
+    private readonly TimeProvider _timeProvider = VKGuard.NotNull(timeProvider);
     private readonly ILogger<EchoStore> _logger = VKGuard.NotNull(logger);
 
     // 1. Static Compiled Query for Phase 1 Metadata Projection (Zero-allocation LINQ, precompiled SQL)
@@ -59,7 +61,7 @@ internal sealed class EchoStore(
         cancellationToken.ThrowIfCancellationRequested();
         VKGuard.NotDefault(sessionId);
 
-        var stopwatch = Stopwatch.StartNew();
+        var startTimestamp = _timeProvider.GetTimestamp();
         try
         {
             var metaList = new List<VKEchoMetadata>();
@@ -68,14 +70,12 @@ internal sealed class EchoStore(
                 metaList.Add(meta);
             }
 
-            stopwatch.Stop();
-            EchoDiagnostics.RecordEchoOperation(stopwatch.Elapsed.TotalMilliseconds, "GetMetadata", true);
+            EchoDiagnostics.RecordEchoOperation(_timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds, "GetMetadata", true);
             return VKResult.Success<IReadOnlyCollection<VKEchoMetadata>>(metaList);
         }
         catch (Exception ex)
         {
-            stopwatch.Stop();
-            EchoDiagnostics.RecordEchoOperation(stopwatch.Elapsed.TotalMilliseconds, "GetMetadata", false);
+            EchoDiagnostics.RecordEchoOperation(_timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds, "GetMetadata", false);
             EchoDiagnostics.RecordEchoError("GetMetadata");
             _logger.LogGetHistoryStoreError(ex, sessionId.ToString());
             return VKResult.Failure<IReadOnlyCollection<VKEchoMetadata>>(VKPersistenceErrors.Database.ExecutionFailed);
@@ -94,7 +94,7 @@ internal sealed class EchoStore(
             return VKResult.Success<IReadOnlyCollection<VKEchoTrace>>([]);
         }
 
-        var stopwatch = Stopwatch.StartNew();
+        var startTimestamp = _timeProvider.GetTimestamp();
         try
         {
             var entities = await _repository.GetListAsync(
@@ -102,14 +102,12 @@ internal sealed class EchoStore(
                 cancellationToken: cancellationToken).ConfigureAwait(false);
 
             var domainList = entities.OrderBy(e => e.CreatedAt).Select(e => e.ToDomain()).ToList();
-            stopwatch.Stop();
-            EchoDiagnostics.RecordEchoOperation(stopwatch.Elapsed.TotalMilliseconds, "GetTracesByIds", true);
+            EchoDiagnostics.RecordEchoOperation(_timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds, "GetTracesByIds", true);
             return VKResult.Success<IReadOnlyCollection<VKEchoTrace>>(domainList);
         }
         catch (Exception ex)
         {
-            stopwatch.Stop();
-            EchoDiagnostics.RecordEchoOperation(stopwatch.Elapsed.TotalMilliseconds, "GetTracesByIds", false);
+            EchoDiagnostics.RecordEchoOperation(_timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds, "GetTracesByIds", false);
             EchoDiagnostics.RecordEchoError("GetTracesByIds");
             _logger.LogGetHistoryStoreError(ex, string.Join(",", ids.Select(i => i.ToString())));
             return VKResult.Failure<IReadOnlyCollection<VKEchoTrace>>(VKPersistenceErrors.Database.ExecutionFailed);
@@ -123,7 +121,7 @@ internal sealed class EchoStore(
         cancellationToken.ThrowIfCancellationRequested();
         VKGuard.NotDefault(sessionId);
 
-        var stopwatch = Stopwatch.StartNew();
+        var startTimestamp = _timeProvider.GetTimestamp();
         try
         {
             var domainList = new List<VKEchoTrace>();
@@ -132,14 +130,12 @@ internal sealed class EchoStore(
                 domainList.Add(entity.ToDomain());
             }
 
-            stopwatch.Stop();
-            EchoDiagnostics.RecordEchoOperation(stopwatch.Elapsed.TotalMilliseconds, "GetHistory", true);
+            EchoDiagnostics.RecordEchoOperation(_timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds, "GetHistory", true);
             return VKResult.Success<IReadOnlyCollection<VKEchoTrace>>(domainList);
         }
         catch (Exception ex)
         {
-            stopwatch.Stop();
-            EchoDiagnostics.RecordEchoOperation(stopwatch.Elapsed.TotalMilliseconds, "GetHistory", false);
+            EchoDiagnostics.RecordEchoOperation(_timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds, "GetHistory", false);
             EchoDiagnostics.RecordEchoError("GetHistory");
             _logger.LogGetHistoryStoreError(ex, sessionId.ToString());
             return VKResult.Failure<IReadOnlyCollection<VKEchoTrace>>(VKPersistenceErrors.Database.ExecutionFailed);
@@ -168,7 +164,7 @@ internal sealed class EchoStore(
             return VKResult.Success();
         }
 
-        var stopwatch = Stopwatch.StartNew();
+        var startTimestamp = _timeProvider.GetTimestamp();
         try
         {
             var entities = traces.Select(t => t.ToEntity()).ToList();
@@ -176,16 +172,42 @@ internal sealed class EchoStore(
             await _repository.AddRangeAsync(entities, cancellationToken).ConfigureAwait(false);
             await _unitOfWork.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-            stopwatch.Stop();
-            EchoDiagnostics.RecordEchoOperation(stopwatch.Elapsed.TotalMilliseconds, "SaveHistoryBatch", true);
+            EchoDiagnostics.RecordEchoOperation(_timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds, "SaveHistoryBatch", true);
             return VKResult.Success();
         }
         catch (Exception ex)
         {
-            stopwatch.Stop();
-            EchoDiagnostics.RecordEchoOperation(stopwatch.Elapsed.TotalMilliseconds, "SaveHistoryBatch", false);
+            EchoDiagnostics.RecordEchoOperation(_timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds, "SaveHistoryBatch", false);
             EchoDiagnostics.RecordEchoError("SaveHistoryBatch");
             _logger.LogSaveHistoryStoreError(ex, string.Join(",", traces.Select(t => t.Id.ToString())));
+            return VKResult.Failure(VKPersistenceErrors.Database.ExecutionFailed);
+        }
+    }
+
+    public async Task<VKResult> DeleteBySessionAsync(
+        VKSessionId sessionId,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        VKGuard.NotDefault(sessionId);
+
+        var startTimestamp = _timeProvider.GetTimestamp();
+        try
+        {
+            // Tenant isolation enforced via EF Core Global Query Filter (OR.02); never bypass via IgnoreQueryFilters().
+            await _dbContext.Set<VKPsycheEchoEntity>()
+                .Where(e => e.SessionId == sessionId)
+                .ExecuteDeleteAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            EchoDiagnostics.RecordEchoOperation(_timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds, "DeleteBySession", true);
+            return VKResult.Success();
+        }
+        catch (Exception ex)
+        {
+            EchoDiagnostics.RecordEchoOperation(_timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds, "DeleteBySession", false);
+            EchoDiagnostics.RecordEchoError("DeleteBySession");
+            _logger.LogDeleteHistoryStoreError(ex, sessionId.ToString());
             return VKResult.Failure(VKPersistenceErrors.Database.ExecutionFailed);
         }
     }

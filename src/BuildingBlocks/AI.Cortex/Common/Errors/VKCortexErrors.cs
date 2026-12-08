@@ -20,6 +20,12 @@ public static class VKCortexErrors
     public static readonly VKError ConsolidationFailed =
         VKError.Failure("Cortex.ConsolidationFailed", "Post-session multi-block consolidation coordination failed.");
 
-    public static readonly VKError QuotaExceeded =
-        VKError.Failure("Cortex.QuotaExceeded", "Operation aborted because the allocated token quota was exceeded.");
+    public static readonly VKError ErasureIncomplete =
+        VKError.Failure("Cortex.ErasureIncomplete", "Cross-store compliance erasure did not complete across all stores and must be replayed.");
+
+    public static readonly VKError StreamingNotSupported =
+        VKError.Validation("Cortex.StreamingNotSupported", "The configured chat turn orchestrator does not support streaming execution.");
+
+    public static VKError CreateDtoBindingFailed(string dtoTypeName) =>
+        VKError.Validation("Cortex.DtoBindingFailed", dtoTypeName);
 }

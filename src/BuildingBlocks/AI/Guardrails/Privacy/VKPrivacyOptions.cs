@@ -18,8 +18,6 @@ public sealed partial record VKPrivacyOptions : IVKToggleableBlockOptions, IVKAI
     // --- Connection ---
     public VKAIProviderType? Provider { get; init; }
     public string? ModelId { get; init; }
-    public VKSensitiveString? ApiKey { get; init; }
-    public string? Endpoint { get; init; }
 
     // --- Resilience ---
     [VKRequestOverride]

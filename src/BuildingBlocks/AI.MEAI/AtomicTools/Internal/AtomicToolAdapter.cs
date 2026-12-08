@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
@@ -7,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.AI;
 using VK.Blocks.AI;
+using VK.Blocks.AI.MEAI.Common.Shared;
 using VK.Blocks.Core;
 
 namespace VK.Blocks.AI.MEAI.AtomicTools.Internal;
@@ -16,9 +16,10 @@ namespace VK.Blocks.AI.MEAI.AtomicTools.Internal;
 /// and executing IVKAtomicToolFilter onion pipelines.
 /// Adheres to AP.01, AP.03, ARCH-07, ARCH-09, and ARCH-11.
 /// </summary>
-public static class AtomicToolAdapter
+internal static class AtomicToolAdapter
 {
-    private static readonly ConcurrentDictionary<string, JsonElement> SchemaCache = new(StringComparer.Ordinal);
+    private const int MaxSchemaCacheEntries = 1024;
+    private static readonly BoundedLruCache<string, JsonElement> SchemaCache = new(MaxSchemaCacheEntries, StringComparer.Ordinal);
     private static readonly JsonElement DefaultObjectSchema;
 
     static AtomicToolAdapter()
@@ -98,25 +99,31 @@ public static class AtomicToolAdapter
             _description = _tool.Manifest.Metadata.Description;
 
             var paramSchema = _tool.Manifest.ParameterSchema;
-            if (!string.IsNullOrWhiteSpace(paramSchema))
+            _jsonSchema = !string.IsNullOrWhiteSpace(paramSchema)
+                ? GetOrParseSchema(paramSchema)
+                : DefaultObjectSchema;
+        }
+
+        private static JsonElement GetOrParseSchema(string paramSchema)
+        {
+            if (SchemaCache.TryGetValue(paramSchema, out var cached))
             {
-                _jsonSchema = SchemaCache.GetOrAdd(paramSchema, static s =>
-                {
-                    try
-                    {
-                        using var doc = JsonDocument.Parse(s);
-                        return doc.RootElement.Clone();
-                    }
-                    catch
-                    {
-                        return DefaultObjectSchema;
-                    }
-                });
+                return cached;
             }
-            else
+
+            JsonElement parsed;
+            try
             {
-                _jsonSchema = DefaultObjectSchema;
+                using var doc = JsonDocument.Parse(paramSchema);
+                parsed = doc.RootElement.Clone();
             }
+            catch
+            {
+                parsed = DefaultObjectSchema;
+            }
+
+            SchemaCache.TryAdd(paramSchema, parsed, out var finalValue);
+            return finalValue;
         }
 
         protected override async ValueTask<object?> InvokeCoreAsync(
@@ -129,7 +136,10 @@ public static class AtomicToolAdapter
             {
                 foreach (var kvp in arguments)
                 {
-                    dict[kvp.Key] = kvp.Value ?? string.Empty;
+                    if (kvp.Value is not null)
+                    {
+                        dict[kvp.Key] = kvp.Value;
+                    }
                 }
             }
 

@@ -1,4 +1,3 @@
-using System;
 using VK.Blocks.Core;
 
 namespace VK.Blocks.AI;
@@ -7,7 +6,7 @@ namespace VK.Blocks.AI;
 /// Options for the text generation feature.
 /// </summary>
 [VKOptions(ArgsMode = VKArgsGenerationMode.Implicit, GenerateMerge = true, ArgsBaseType = typeof(IVKAIArgs))]
-public sealed partial record VKTextOptions : IVKToggleableBlockOptions, IVKAIProviderOptions, IVKAIGovernanceOptions
+public sealed partial record VKTextOptions : IVKToggleableBlockOptions, IVKAIProviderOptions
 {
     /// <inheritdoc />
     [VKNoRequestOverride]
@@ -16,34 +15,6 @@ public sealed partial record VKTextOptions : IVKToggleableBlockOptions, IVKAIPro
     // --- Connection ---
     public VKAIProviderType? Provider { get; init; }
     public string? ModelId { get; init; }
-    public VKSensitiveString? ApiKey { get; init; }
-    public string? Endpoint { get; init; }
-
-    // --- Resilience ---
-    public TimeSpan? Timeout { get; init; }
-    public int? RetryCount { get; init; }
-
-    [VKNoRequestOverride]
-    public int? CircuitBreakerThreshold { get; init; }
-
-    [VKNoRequestOverride]
-    public TimeSpan? CircuitBreakerBreakDuration { get; init; }
-
-    // --- Audit ---
-    public bool? EnableAudit { get; init; }
-
-    // --- Quota ---
-    [VKNoRequestOverride]
-    public long? GlobalTokenLimit { get; init; }
-
-    [VKNoRequestOverride]
-    public long? MonthlyTokenBudget { get; init; }
-
-    [VKNoRequestOverride]
-    public int? RateLimitPerMinute { get; init; }
-
-    // --- Safety ---
-    public bool? EnableContentFilter { get; init; }
 
     // --- Text Specific ---
     public float? Temperature { get; init; } = 0.7f;

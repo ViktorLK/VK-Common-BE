@@ -10,4 +10,5 @@ namespace VK.Blocks.AI.Eidos;
 public sealed partial record VKStreamingOptions : IVKBlockOptions // [AP.01]
 {
     public bool EnableSpeculativeClosing { get; init; } = true;
+    public int MaxBufferLength { get; init; } = 262_144;
 }

@@ -22,19 +22,29 @@ internal sealed class AttemptScopedChatClient : DelegatingChatClient
     private readonly string? _candidateModelId;
     private readonly TimeProvider _timeProvider;
     private readonly IEnumerable<IVKMEAIProviderAdapter>? _providerAdapters;
+    private readonly VKAIProviderType? _candidateProvider;
+    private readonly ResponseSchemaCache? _schemaCache;
+    private readonly bool _ownsInnerClient;
+    private int _disposed;
 
     public AttemptScopedChatClient(
         IChatClient innerClient,
         VKResilienceContext attemptContext,
         string? candidateModelId,
         TimeProvider timeProvider,
-        IEnumerable<IVKMEAIProviderAdapter>? providerAdapters = null)
+        IEnumerable<IVKMEAIProviderAdapter>? providerAdapters = null,
+        VKAIProviderType? candidateProvider = null,
+        ResponseSchemaCache? schemaCache = null,
+        bool ownsInnerClient = false)
         : base(VKGuard.NotNull(innerClient))
     {
         _attemptContext = VKGuard.NotNull(attemptContext);
         _candidateModelId = candidateModelId;
         _timeProvider = VKGuard.NotNull(timeProvider);
         _providerAdapters = providerAdapters;
+        _candidateProvider = candidateProvider;
+        _schemaCache = schemaCache;
+        _ownsInnerClient = ownsInnerClient;
     }
 
     public AttemptTelemetry Telemetry { get; } = new();
@@ -44,8 +54,12 @@ internal sealed class AttemptScopedChatClient : DelegatingChatClient
         ChatOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        int attemptsBefore = _attemptContext.TotalAttempts;
-        using MEAIResilienceContextScope scope = MEAIResilienceContextScope.Begin(_attemptContext);
+        DetectPriorToolSideEffects(messages, options);
+        VKResilienceContext effectiveContext = Telemetry.HasToolSideEffects
+            ? _attemptContext.WithIdempotent(false)
+            : _attemptContext;
+        int attemptsBefore = effectiveContext.TotalAttempts;
+        using MEAIResilienceContextScope scope = MEAIResilienceContextScope.Begin(effectiveContext);
 
         try
         {
@@ -63,9 +77,9 @@ internal sealed class AttemptScopedChatClient : DelegatingChatClient
         }
         finally
         {
-            if (_attemptContext.TotalAttempts == attemptsBefore)
+            if (effectiveContext.TotalAttempts == attemptsBefore)
             {
-                _attemptContext.IncrementAttempts();
+                effectiveContext.IncrementAttempts();
             }
         }
     }
@@ -75,15 +89,19 @@ internal sealed class AttemptScopedChatClient : DelegatingChatClient
         ChatOptions? options = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        int attemptsBefore = _attemptContext.TotalAttempts;
-        MEAIResilienceContextScope scope = new(_attemptContext);
-        ChatOptions? effectiveOptions = CreateCandidateOptions(options, _candidateModelId);
+        DetectPriorToolSideEffects(messages, options);
+        VKResilienceContext effectiveContext = Telemetry.HasToolSideEffects
+            ? _attemptContext.WithIdempotent(false)
+            : _attemptContext;
+        int attemptsBefore = effectiveContext.TotalAttempts;
+        MEAIResilienceContextScope scope = new(effectiveContext);
 
         IAsyncEnumerator<ChatResponseUpdate>? enumerator = null;
         try
         {
             try
             {
+                ChatOptions? effectiveOptions = CreateCandidateOptions(options, _candidateModelId);
                 using (scope.Activate())
                 {
                     enumerator = base.GetStreamingResponseAsync(messages, effectiveOptions, cancellationToken)
@@ -123,15 +141,15 @@ internal sealed class AttemptScopedChatClient : DelegatingChatClient
 
                 ChatResponseUpdate update = enumerator.Current;
                 Telemetry.CaptureFromUpdate(update);
-                _attemptContext.FirstChunkCommitted = true;
+                effectiveContext.FirstChunkCommitted = true;
                 yield return update;
             }
         }
         finally
         {
-            if (_attemptContext.TotalAttempts == attemptsBefore)
+            if (effectiveContext.TotalAttempts == attemptsBefore)
             {
-                _attemptContext.IncrementAttempts();
+                effectiveContext.IncrementAttempts();
             }
 
             Telemetry.CaptureFromScope(scope);
@@ -150,23 +168,114 @@ internal sealed class AttemptScopedChatClient : DelegatingChatClient
 
     protected override void Dispose(bool disposing)
     {
-        // Do not dispose the underlying target client here; AIFailoverChatClient owns candidate lifetimes.
+        if (disposing && _ownsInnerClient && Interlocked.Exchange(ref _disposed, 1) == 0)
+        {
+            base.Dispose(true);
+        }
+        // Do not dispose shared/pooled inner clients here; AIFailoverChatClient owns those lifetimes.
     }
 
-    private static ChatOptions? CreateCandidateOptions(ChatOptions? source, string? modelId)
+    private void DetectPriorToolSideEffects(IEnumerable<ChatMessage>? messages, ChatOptions? options)
     {
-        if (string.IsNullOrWhiteSpace(modelId))
+        if (options?.AdditionalProperties is not null &&
+            options.AdditionalProperties.TryGetValue("vk.hasToolSideEffects", out var flagObj) &&
+            flagObj is true)
+        {
+            Telemetry.MarkToolSideEffects();
+            return;
+        }
+
+        if (messages is null)
+        {
+            return;
+        }
+
+        // Only tool results occurring after the most recent User turn belong to the active tool loop.
+        var messageList = messages as IReadOnlyList<ChatMessage> ?? [.. messages];
+        int scanStartIndex = 0;
+        for (int i = messageList.Count - 1; i >= 0; i--)
+        {
+            if (messageList[i].Role == ChatRole.User)
+            {
+                scanStartIndex = i + 1;
+                break;
+            }
+        }
+
+        for (int i = scanStartIndex; i < messageList.Count; i++)
+        {
+            ChatMessage msg = messageList[i];
+            if (msg.Role == ChatRole.Tool)
+            {
+                Telemetry.MarkToolSideEffects();
+                return;
+            }
+
+            if (msg.Contents is not null)
+            {
+                foreach (var content in msg.Contents)
+                {
+                    if (content is FunctionResultContent)
+                    {
+                        Telemetry.MarkToolSideEffects();
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    private ChatOptions? CreateCandidateOptions(ChatOptions? source, string? modelId)
+    {
+        bool overrideModel = !string.IsNullOrWhiteSpace(modelId);
+        bool needsSchemaRetranslation = false;
+        ChatResponseFormatJson? jsonFormat = null;
+        string? rawSchema = null;
+
+        if (_candidateProvider.HasValue &&
+            source?.ResponseFormat is ChatResponseFormatJson jf &&
+            source.AdditionalProperties is not null &&
+            source.AdditionalProperties.TryGetValue(ChatOptionsTranslator.RawResponseSchemaProperty, out var rawObj) &&
+            rawObj is string rawStr &&
+            !string.IsNullOrWhiteSpace(rawStr))
+        {
+            bool alreadyTranslatedForProvider =
+                source.AdditionalProperties.TryGetValue(ChatOptionsTranslator.ResponseSchemaProviderProperty, out var prevObj) &&
+                prevObj is VKAIProviderType prevProvider &&
+                prevProvider == _candidateProvider.Value;
+
+            if (!alreadyTranslatedForProvider)
+            {
+                needsSchemaRetranslation = true;
+                jsonFormat = jf;
+                rawSchema = rawStr;
+            }
+        }
+
+        if (!overrideModel && !needsSchemaRetranslation)
         {
             return source;
         }
 
-        if (source is null)
+        ChatOptions cloned = source is null ? new ChatOptions() : source.Clone();
+        if (overrideModel)
         {
-            return new ChatOptions { ModelId = modelId };
+            cloned.ModelId = modelId;
         }
 
-        ChatOptions cloned = source.Clone();
-        cloned.ModelId = modelId;
+        if (needsSchemaRetranslation && jsonFormat is not null && rawSchema is not null)
+        {
+            var translated = _schemaCache is not null
+                ? _schemaCache.GetOrTranslate(rawSchema, _candidateProvider, _providerAdapters)
+                : ResponseSchemaCache.TranslateUncached(rawSchema, _candidateProvider, _providerAdapters);
+            cloned.ResponseFormat = ChatResponseFormat.ForJsonSchema(
+                translated,
+                jsonFormat.SchemaName,
+                jsonFormat.SchemaDescription);
+            cloned.AdditionalProperties ??= new AdditionalPropertiesDictionary();
+            cloned.AdditionalProperties[ChatOptionsTranslator.ResponseSchemaProviderProperty] = _candidateProvider!.Value;
+        }
+
         return cloned;
     }
 
@@ -188,6 +297,8 @@ internal sealed class AttemptScopedChatClient : DelegatingChatClient
         public VKAIFailureDisposition FailureDisposition { get; private set; }
         public UsageDetails? Usage { get; private set; }
         public bool HasToolSideEffects { get; private set; }
+
+        public void MarkToolSideEffects() => HasToolSideEffects = true;
 
         public void CaptureFromScope(MEAIResilienceContextScope scope)
         {

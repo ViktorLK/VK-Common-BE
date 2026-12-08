@@ -1,10 +1,13 @@
+using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
+using VK.Blocks.AI.MEAI.Common.Diagnostics.Internal;
 using VK.Blocks.Core;
 
 namespace VK.Blocks.AI.MEAI.Governance.Internal;
@@ -36,7 +39,7 @@ internal sealed class TokenGovernanceChatClient(
         VKGuard.NotNull(messages);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var (validatedMessages, estimatedTokens) = EnforceRequestCap(messages, options?.ModelId);
+        var (validatedMessages, estimatedTokens) = EnforceRequestCap(messages, options);
         var effectiveOptions = WithEstimatedTokens(options, estimatedTokens);
         return base.GetResponseAsync(validatedMessages, effectiveOptions, cancellationToken);
     }
@@ -49,7 +52,7 @@ internal sealed class TokenGovernanceChatClient(
         VKGuard.NotNull(messages);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var (validatedMessages, estimatedTokens) = EnforceRequestCap(messages, options?.ModelId);
+        var (validatedMessages, estimatedTokens) = EnforceRequestCap(messages, options);
         var effectiveOptions = WithEstimatedTokens(options, estimatedTokens);
 
         await foreach (var update in base.GetStreamingResponseAsync(validatedMessages, effectiveOptions, cancellationToken).ConfigureAwait(false))
@@ -61,14 +64,14 @@ internal sealed class TokenGovernanceChatClient(
     // [CS.01] [MEA-04] Enforce hard request cap without silent pruning or truncation.
     private (IReadOnlyList<ChatMessage> Messages, int EstimatedTokens) EnforceRequestCap(
         IEnumerable<ChatMessage> messages,
-        string? modelId)
+        ChatOptions? options)
     {
-        _ = _logger;
         var messageList = messages as IReadOnlyList<ChatMessage> ?? messages.ToList();
-        var totalTokens = EstimateTotalTokens(messageList, modelId);
+        var totalTokens = EstimateTotalTokens(messageList, options);
 
         if (totalTokens > _maxContextTokens)
         {
+            _logger?.TokenRequestCapExceeded(totalTokens, _maxContextTokens, Activity.Current?.TraceId.ToString());
             throw new AISecurityException(VKAIErrors.TokenBudgetExceeded, 1.0f);
         }
 
@@ -91,14 +94,40 @@ internal sealed class TokenGovernanceChatClient(
         return effectiveOptions;
     }
 
-    private int EstimateTotalTokens(IReadOnlyList<ChatMessage> messages, string? modelId)
+    private int EstimateTotalTokens(IReadOnlyList<ChatMessage> messages, ChatOptions? options)
     {
         if (_tokenCounter is null)
         {
             return 0;
         }
 
+        var modelId = options?.ModelId;
         var total = 0;
+
+        if (!string.IsNullOrEmpty(options?.Instructions))
+        {
+            total += _tokenCounter.CountTokens(options.Instructions, modelId) + 4;
+        }
+
+        if (options?.Tools is { Count: > 0 })
+        {
+            foreach (var tool in options.Tools)
+            {
+                total += _tokenCounter.CountTokens(tool.Name, modelId);
+                if (!string.IsNullOrEmpty(tool.Description))
+                {
+                    total += _tokenCounter.CountTokens(tool.Description, modelId);
+                }
+
+                if (tool is AIFunction af)
+                {
+                    total += _tokenCounter.CountTokens(af.JsonSchema.GetRawText(), modelId);
+                }
+
+                total += 8;
+            }
+        }
+
         foreach (var msg in messages)
         {
             if (!string.IsNullOrEmpty(msg.Text))
@@ -112,11 +141,25 @@ internal sealed class TokenGovernanceChatClient(
                 {
                     switch (content)
                     {
+                        case TextReasoningContent trc when !string.IsNullOrEmpty(trc.Text):
+                            total += _tokenCounter.CountTokens(trc.Text, modelId);
+                            break;
                         case DataContent or UriContent:
                             total += 85; // Standard multi-modal tile estimate
                             break;
                         case FunctionCallContent fcc:
                             total += _tokenCounter.CountTokens(fcc.Name, modelId) + 16;
+                            if (fcc.Arguments is not null)
+                            {
+                                foreach (var (k, v) in fcc.Arguments)
+                                {
+                                    total += _tokenCounter.CountTokens(k, modelId);
+                                    if (v is not null)
+                                    {
+                                        total += _tokenCounter.CountTokens(v.ToString() ?? string.Empty, modelId);
+                                    }
+                                }
+                            }
                             break;
                         case FunctionResultContent frc:
                             var resultStr = frc.Result?.ToString() ?? string.Empty;

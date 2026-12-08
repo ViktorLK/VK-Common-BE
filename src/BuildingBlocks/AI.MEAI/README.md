@@ -20,9 +20,9 @@
      4. **OutboundGuard & RequestCap**:
         - `PromptInjectionChatClient`: 組み立て済み送信リクエストに対するプロンプトインジェクション検出・遮断 (`OWN-OUTBOUND-GUARD`)
         - `PrivacyChatClient`: 個人識別情報 (PII) の自動マスキング（非テキスト `AIContent` は保持）
-        - `TokenGovernanceChatClient`: レート制限 (`IVKTokenRateLimiter`)、プロバイダー応答 `UsageDetails` に基づく実使用量集計 (`OWN-USAGE-ACTUAL`, `MEA-07`)、および単一モデルリクエストのハード上限強制 (`OWN-REQUEST-CAP`, `MEA-04`: `MaxContextTokens` 超過時は型付きエラーを送出し、**サイレントなコンテキスト裁断・履歴切詰めは行いません**)
+        - `TokenGovernanceChatClient`: 単一モデルリクエストのハード上限強制 (`OWN-REQUEST-CAP`, `MEA-04`: `MaxContextTokens` 超過時は型付きエラーを送出し、**サイレントなコンテキスト裁断・履歴切詰めは行いません**) および推定トークン数の `AI.Synapse` への伝播
      5. **Routing / Failover**（任意・`IVKAIRoutingPolicy` / `IVKAIInvocationObserver` 登録時に接続）:
-        - `RoutingChatClient`: `AI.Synapse` 等のルーティング決定 (`OWN-ROUTE`) に従い、候補接続間の境界付きフェイルオーバー実行ループ (`OWN-FAILOVER-EXECUTION`, `MEA-03`) を担います（試行上限を遵守し、ストリーミング出力コミット後の切替を禁止）。確定した実使用量 (`OWN-USAGE-ACTUAL`) や失敗種別・所要時間は `IVKAIInvocationObserver` 経由で `AI.Synapse` へ報告します (`MEA-07`)
+        - `AIFailoverChatClient`: `AI.Synapse` 等のルーティング決定 (`OWN-ROUTE`) に従い、候補接続間の境界付きフェイルオーバー実行ループ (`OWN-FAILOVER-EXECUTION`, `MEA-03`, `MEA-07`) を担います（試行上限を遵守し、ストリーミング出力コミット後の切替を禁止）。確定した実使用量 (`OWN-USAGE-ACTUAL`) や失敗種別・所要時間は `IVKAIInvocationObserver` 経由で `AI.Synapse` へ報告します (`MEA-08`)
      6. **Per-Connection Transport**（最内周）:
         - プロバイダーアダプターが構築するベース `IChatClient`
 3. **トランスポート耐障害性と責務分離 (`OR.03`, `OWN-TRANSPORT-RESILIENCE`, `MEA-06`)**:

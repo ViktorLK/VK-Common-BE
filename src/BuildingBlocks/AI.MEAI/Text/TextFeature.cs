@@ -17,6 +17,6 @@ internal sealed partial class TextFeature
     {
         _ = options;
         VKAIMEAIBlock.EnsureChatClientRegistered(services);
-        services.Replace(ServiceDescriptor.Scoped<IVKTextEngine, DefaultTextEngine>());
+        VKAIMEAIBlock.ReplaceContractFallbackOrAdd<IVKTextEngine, DefaultTextEngine>(services, ServiceLifetime.Scoped);
     }
 }

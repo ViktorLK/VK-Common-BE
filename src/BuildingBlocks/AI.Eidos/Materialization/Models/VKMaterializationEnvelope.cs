@@ -1,10 +1,9 @@
-using System.Collections.Generic;
 using VK.Blocks.AI;
 
 namespace VK.Blocks.AI.Eidos;
 
 /// <summary>
-/// Unified response container containing materialized DTO, raw content, and governance metadata.
+/// Unified response container containing materialized DTO, raw content, and materialization metadata.
 /// Complies with [AP.01] (sealed record).
 /// </summary>
 /// <typeparam name="T">The bound DTO model type.</typeparam>
@@ -14,8 +13,7 @@ public sealed record VKMaterializationEnvelope<T> : IVKStructuredModelEnvelope w
     public string? RawContent { get; init; }
     public VKAIEidosExpressionMode ExpressionMode { get; init; } = VKAIEidosExpressionMode.StructuredOutput;
     public string ContractVersion { get; init; } = "1.0";
-    public IReadOnlyList<string> Issues { get; init; } = [];
-    public VKMaterializationConfidenceMetadata? Confidence { get; init; }
+    public VKMaterializationMetadata? Metadata { get; init; }
 
     /// <inheritdoc />
     object? IVKStructuredModelEnvelope.RawModel => Model;

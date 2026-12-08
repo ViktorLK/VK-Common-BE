@@ -1,4 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using VK.Blocks.AI.MEAI.Chat.Internal;
 using VK.Blocks.Core;
 
 namespace VK.Blocks.AI.MEAI;
@@ -15,6 +17,7 @@ internal sealed partial class ChatFeature
     {
         _ = options;
         VKAIMEAIBlock.EnsureChatClientRegistered(services);
-        VKAIMEAIBlock.ReplaceChatEnginePreservingDecorator(services);
+        services.TryAddSingleton<ResponseSchemaCache>();
+        VKAIMEAIBlock.ReplaceContractFallbackOrAdd<IVKChatEngine, DefaultChatEngine>(services, ServiceLifetime.Scoped);
     }
 }

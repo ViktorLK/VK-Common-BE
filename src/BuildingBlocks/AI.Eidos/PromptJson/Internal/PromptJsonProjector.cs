@@ -1,5 +1,4 @@
 using System;
-using Microsoft.Extensions.Options;
 using VK.Blocks.Core;
 
 namespace VK.Blocks.AI.Eidos.PromptJson.Internal;
@@ -8,10 +7,10 @@ namespace VK.Blocks.AI.Eidos.PromptJson.Internal;
 /// Projects response contracts into minimal prompt-level JSON instructions for explicit <c>PromptJson</c> opt-in.
 /// </summary>
 internal sealed class PromptJsonProjector(
-    IOptions<VKPromptJsonOptions> options) : IVKExpressionModeProjector
+    VKPromptJsonOptions options) : IVKExpressionModeProjector
 {
     private readonly BoundedCache<string, string> _promptInstructionCache =
-        new(VKGuard.NotNull(options).Value.MaxCacheEntries, StringComparer.Ordinal);
+        new(VKGuard.NotNull(options).MaxCacheEntries, StringComparer.Ordinal);
 
     public VKAIEidosExpressionMode Mode => VKAIEidosExpressionMode.PromptJson;
 

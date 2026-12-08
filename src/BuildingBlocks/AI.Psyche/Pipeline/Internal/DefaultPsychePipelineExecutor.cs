@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
@@ -80,6 +82,302 @@ internal sealed class DefaultPsychePipelineExecutor : VKPipelineExecutorBase<VKP
         return result;
     }
 
+    public async IAsyncEnumerable<VKResult<VKPsycheStreamingChunk>> ExecuteStreamingAsync(
+        VKPsycheContext context,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        VKGuard.NotNull(context);
+
+        using var activity = PipelineDiagnostics.Source.StartActivity("psyche.pipeline.execute");
+        activity?.SetTag(VKPsycheDiagnosticsConstants.Tags.GenAiSystem, "psyche");
+        activity?.SetTag(VKPsycheDiagnosticsConstants.Tags.SessionId, context.Request.SessionId.Value.ToString());
+        activity?.SetTag(VKPsycheDiagnosticsConstants.Tags.CorrelationId, context.CorrelationId);
+
+        _logger.ExecutionStarted(context.Request.SessionId, context.CorrelationId);
+        var startTimestamp = _timeProvider.GetTimestamp();
+
+        var beforeResult = await ExecuteBeforeStagesAsync(context, cancellationToken).ConfigureAwait(false);
+        AttachBudgetTags(activity, context);
+
+        if (beforeResult.IsFailure)
+        {
+            var failDurationMs = _timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
+            PipelineDiagnostics.RecordPipelineExecution(failDurationMs, false);
+            activity?.SetStatus(ActivityStatusCode.Error, beforeResult.FirstError.Description);
+            activity?.SetTag(VKPsycheDiagnosticsConstants.Tags.ErrorCode, beforeResult.FirstError.Code);
+            _logger.ExecutionFailed(context.CorrelationId, beforeResult.FirstError.Code, beforeResult.FirstError.Description);
+            yield return VKResult.Failure<VKPsycheStreamingChunk>(beforeResult.Errors);
+            yield break;
+        }
+
+        if (CheckAborted(context))
+        {
+            var abortResult = GetAbortResult(context);
+            var abortDurationMs = _timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
+            PipelineDiagnostics.RecordPipelineExecution(abortDurationMs, false);
+            activity?.SetStatus(ActivityStatusCode.Error, abortResult.FirstError.Description);
+            activity?.SetTag(VKPsycheDiagnosticsConstants.Tags.ErrorCode, abortResult.FirstError.Code);
+            _logger.ExecutionFailed(context.CorrelationId, abortResult.FirstError.Code, abortResult.FirstError.Description);
+            yield return VKResult.Failure<VKPsycheStreamingChunk>(abortResult.Errors);
+            yield break;
+        }
+
+        if (CheckCompleted(context))
+        {
+            var earlyDurationMs = _timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
+            PipelineDiagnostics.RecordPipelineExecution(earlyDurationMs, true);
+            activity?.SetStatus(ActivityStatusCode.Ok);
+            _logger.ExecutionCompleted(context.CorrelationId, earlyDurationMs);
+            yield return VKResult.Success(new VKPsycheStreamingChunk
+            {
+                Delta = string.Empty,
+                Role = VKChatRole.Assistant,
+                IsFinal = true,
+                FinalResponse = BuildResponse(context)
+            });
+            yield break;
+        }
+
+        if (context.Args<VKStructuredOutputRequest>() is not null)
+        {
+            var err = VKPipelineErrors.StreamingStructuredOutputNotSupported;
+            PipelineDiagnostics.RecordPipelineExecution(_timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds, false);
+            activity?.SetStatus(ActivityStatusCode.Error, err.Description);
+            activity?.SetTag(VKPsycheDiagnosticsConstants.Tags.ErrorCode, err.Code);
+            _logger.ExecutionFailed(context.CorrelationId, err.Code, err.Description);
+            yield return VKResult.Failure<VKPsycheStreamingChunk>(err);
+            yield break;
+        }
+
+        if (context.Services.GetService<IVKChatEngine>() is not { } chatEngine)
+        {
+            var err = VKPipelineErrors.ChatEngineNotFound;
+            PipelineDiagnostics.RecordPipelineExecution(_timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds, false);
+            activity?.SetStatus(ActivityStatusCode.Error, err.Description);
+            activity?.SetTag(VKPsycheDiagnosticsConstants.Tags.ErrorCode, err.Code);
+            _logger.ExecutionFailed(context.CorrelationId, err.Code, err.Description);
+            yield return VKResult.Failure<VKPsycheStreamingChunk>(err);
+            yield break;
+        }
+
+        var chatArgs = EnrichEstimatedTokens(context, context.Args<VKChatArgs>());
+        var modelMetadata = context.State<VKAIModelMetadata>();
+        var modelId = modelMetadata?.ModelId ?? chatArgs?.ModelId ?? "unknown";
+
+        using var llmActivity = PipelineDiagnostics.Source.StartActivity("psyche.llm.invoke");
+        llmActivity?.SetTag(VKPsycheDiagnosticsConstants.Tags.RequestModel, modelId);
+        var llmStartTimestamp = _timeProvider.GetTimestamp();
+
+        var contentBuilder = new StringBuilder();
+        string? lastModelId = modelId == "unknown" ? null : modelId;
+        VKAITokenUsage? lastUsage = null;
+        IDictionary<string, object?>? lastMetadata = null;
+        VKError[]? streamFailureErrors = null;
+
+        IAsyncEnumerator<VKResult<VKChatStreamingResponse>>? enumerator = null;
+        try
+        {
+            enumerator = chatEngine
+                .SendStreamingAsync(context.ResponseBuilder.Messages, chatArgs, cancellationToken)
+                .GetAsyncEnumerator(cancellationToken);
+
+            while (true)
+            {
+                bool hasNext;
+                VKResult<VKChatStreamingResponse> item;
+                try
+                {
+                    hasNext = await enumerator.MoveNextAsync().ConfigureAwait(false);
+                    item = hasNext ? enumerator.Current : default!;
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    streamFailureErrors = [VKError.Failure("AI.Psyche.Pipeline.StreamingFailed", ex.Message)];
+                    break;
+                }
+
+                if (!hasNext)
+                {
+                    break;
+                }
+
+                if (item.IsFailure)
+                {
+                    streamFailureErrors = item.Errors;
+                    break;
+                }
+
+                var chunk = item.Value;
+                if (!string.IsNullOrEmpty(chunk.ModelId))
+                {
+                    lastModelId = chunk.ModelId;
+                }
+
+                if (chunk.Metadata is not null)
+                {
+                    lastMetadata = chunk.Metadata;
+                }
+
+                if (!string.IsNullOrEmpty(chunk.Delta))
+                {
+                    contentBuilder.Append(chunk.Delta);
+                }
+
+                if (chunk.IsFinal)
+                {
+                    lastUsage = chunk.Usage ?? lastUsage;
+                    if (!string.IsNullOrEmpty(chunk.Delta) || !string.IsNullOrEmpty(chunk.ReasoningDelta))
+                    {
+                        yield return VKResult.Success(new VKPsycheStreamingChunk
+                        {
+                            Delta = chunk.Delta,
+                            ReasoningDelta = chunk.ReasoningDelta,
+                            Role = chunk.Role,
+                            ModelId = lastModelId,
+                            IsFinal = false,
+                            Metadata = chunk.Metadata
+                        });
+                    }
+
+                    continue;
+                }
+
+                yield return VKResult.Success(new VKPsycheStreamingChunk
+                {
+                    Delta = chunk.Delta,
+                    ReasoningDelta = chunk.ReasoningDelta,
+                    Role = chunk.Role,
+                    ModelId = lastModelId,
+                    IsFinal = false,
+                    Metadata = chunk.Metadata
+                });
+            }
+        }
+        finally
+        {
+            var llmElapsedMs = _timeProvider.GetElapsedTime(llmStartTimestamp).TotalMilliseconds;
+            context.ResponseBuilder.ProfilingMetrics[VKPsycheProfilingKeys.LLMInvocation] = llmElapsedMs;
+            if (enumerator is not null)
+            {
+                try
+                {
+                    await enumerator.DisposeAsync().ConfigureAwait(false);
+                }
+                catch
+                {
+                    // Suppress disposal errors on stream abort.
+                }
+            }
+        }
+
+        var llmDurationMs = _timeProvider.GetElapsedTime(llmStartTimestamp).TotalMilliseconds;
+        if (streamFailureErrors is not null)
+        {
+            PipelineDiagnostics.RecordLLMInvocation(llmDurationMs, modelId, false);
+            var firstErr = streamFailureErrors[0];
+            llmActivity?.SetStatus(ActivityStatusCode.Error, firstErr.Description);
+            llmActivity?.SetTag(VKPsycheDiagnosticsConstants.Tags.ErrorCode, firstErr.Code);
+
+            var pipelineFailMs = _timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
+            PipelineDiagnostics.RecordPipelineExecution(pipelineFailMs, false);
+            activity?.SetStatus(ActivityStatusCode.Error, firstErr.Description);
+            activity?.SetTag(VKPsycheDiagnosticsConstants.Tags.ErrorCode, firstErr.Code);
+            _logger.ExecutionFailed(context.CorrelationId, firstErr.Code, firstErr.Description);
+            yield return VKResult.Failure<VKPsycheStreamingChunk>(streamFailureErrors);
+            yield break;
+        }
+
+        PipelineDiagnostics.RecordLLMInvocation(llmDurationMs, modelId, true);
+        llmActivity?.SetStatus(ActivityStatusCode.Ok);
+
+        var chatResponse = new VKChatResponse
+        {
+            Message = new VKChatMessage
+            {
+                Role = VKChatRole.Assistant,
+                Content = contentBuilder.ToString()
+            },
+            Usage = lastUsage,
+            Metadata = lastMetadata
+        };
+
+        context.SetState(chatResponse);
+        context.ResponseBuilder.ChatResponse = chatResponse;
+        if (lastUsage is not null)
+        {
+            context.ResponseBuilder.Usage = lastUsage;
+            llmActivity?.SetTag(VKPsycheDiagnosticsConstants.Tags.PromptTokens, lastUsage.InputTokens);
+            llmActivity?.SetTag(VKPsycheDiagnosticsConstants.Tags.CompletionTokens, lastUsage.OutputTokens);
+            llmActivity?.SetTag(VKPsycheDiagnosticsConstants.Tags.TotalTokens, lastUsage.TotalTokens);
+
+            if (context.TokenBudget?.TotalLimit is { } totalLimit && totalLimit > 0)
+            {
+                double utilization = (double)lastUsage.TotalTokens / totalLimit;
+                llmActivity?.SetTag(VKPsycheDiagnosticsConstants.Tags.BudgetUtilizationRatio, Math.Round(utilization, 4));
+            }
+        }
+
+        var afterResult = await ExecuteAfterStagesAsync(context, cancellationToken).ConfigureAwait(false);
+        var totalDurationMs = _timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
+        if (afterResult.IsFailure)
+        {
+            PipelineDiagnostics.RecordPipelineExecution(totalDurationMs, false);
+            activity?.SetStatus(ActivityStatusCode.Error, afterResult.FirstError.Description);
+            activity?.SetTag(VKPsycheDiagnosticsConstants.Tags.ErrorCode, afterResult.FirstError.Code);
+            _logger.ExecutionFailed(context.CorrelationId, afterResult.FirstError.Code, afterResult.FirstError.Description);
+            yield return VKResult.Failure<VKPsycheStreamingChunk>(afterResult.Errors);
+            yield break;
+        }
+
+        PipelineDiagnostics.RecordPipelineExecution(totalDurationMs, true);
+        activity?.SetStatus(ActivityStatusCode.Ok);
+        _logger.ExecutionCompleted(context.CorrelationId, totalDurationMs);
+
+        yield return VKResult.Success(new VKPsycheStreamingChunk
+        {
+            Delta = string.Empty,
+            Role = VKChatRole.Assistant,
+            ModelId = lastModelId,
+            IsFinal = true,
+            Usage = lastUsage,
+            Metadata = lastMetadata,
+            FinalResponse = BuildResponse(context)
+        });
+    }
+
+    private static void AttachBudgetTags(Activity? activity, VKPsycheContext context)
+    {
+        if (context.TokenBudget is not { } budget)
+        {
+            return;
+        }
+
+        if (budget.TotalLimit.HasValue)
+        {
+            activity?.SetTag(VKPsycheDiagnosticsConstants.Tags.BudgetTotalLimit, budget.TotalLimit.Value);
+        }
+
+        activity?.SetTag(VKPsycheDiagnosticsConstants.Tags.BudgetAvailablePrompt, budget.AvailablePromptBudget);
+        activity?.SetTag(VKPsycheDiagnosticsConstants.Tags.BudgetReservedResponse, budget.ReservedResponseTokens);
+    }
+
+    private static VKChatArgs? EnrichEstimatedTokens(VKPsycheContext context, VKChatArgs? chatArgs)
+    {
+        if (context.ResponseBuilder.TotalEstimatedTokens > 0 && chatArgs?.EstimatedContextTokens is null)
+        {
+            return (chatArgs ?? new VKChatArgs()) with
+            {
+                EstimatedContextTokens = context.ResponseBuilder.TotalEstimatedTokens
+            };
+        }
+
+        return chatArgs;
+    }
+
     protected override async Task<VKResult> InvokeTerminalAsync(
         VKPsycheContext context,
         CancellationToken cancellationToken)
@@ -89,7 +387,7 @@ internal sealed class DefaultPsychePipelineExecutor : VKPipelineExecutorBase<VKP
             return VKResult.Failure(VKPipelineErrors.ChatEngineNotFound);
         }
 
-        var chatArgs = context.Args<VKChatArgs>();
+        var chatArgs = EnrichEstimatedTokens(context, context.Args<VKChatArgs>());
         var modelMetadata = context.State<VKAIModelMetadata>();
         var modelId = modelMetadata?.ModelId ?? "unknown";
 

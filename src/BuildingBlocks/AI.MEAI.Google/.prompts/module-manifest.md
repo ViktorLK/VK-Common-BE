@@ -19,7 +19,7 @@ Thin vendor adapter sub-package implementing `IVKMEAIProviderAdapter` for Google
 - Registers no adapters implicitly; host explicitly invokes `AddGoogle()` on `IVKAIMEAIBuilder`.
 
 ## 5. Invariants
-- **MEG-01** MUST disable `Mscc.GenerativeAI` SDK-internal retries (`Retry.Maximum = 1`, `RetryStatusCodes = []`) via `GoogleNoRetryChatClient` and route all outbound HTTP calls through the `AI.MEAI`-supplied resilient `HttpClient`.
+- **MEG-01** MUST disable `Mscc.GenerativeAI` SDK-internal retries (`Retry.Maximum = 1`, `RetryStatusCodes = []`) via `GoogleRoutingChatClient` (unconditionally overriding caller-supplied retry keys) and route all outbound HTTP calls (including `GoogleEmbeddingGenerator` REST calls) through the `AI.MEAI`-supplied resilient `HttpClient`.
 - **MEG-02** MUST translate `GeminiApiTimeoutException` and `GeminiApiException` HTTP status codes and `Retry-After` headers through `IVKMEAIProviderAdapter` without leaking `Mscc.GenerativeAI` types past the internal boundary.
 
 </manifest>

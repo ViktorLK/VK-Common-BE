@@ -30,6 +30,9 @@ internal static partial class EchoDiagnostics
     [LoggerMessage(EventId = 73507, Level = LogLevel.Error, Message = "Failed to save history in PsycheEchoStore for EchoId: {EchoId}")]
     public static partial void LogSaveHistoryStoreError(this ILogger logger, Exception ex, string echoId);
 
+    [LoggerMessage(EventId = 73508, Level = LogLevel.Error, Message = "Failed to delete history in PsycheEchoStore for SessionId: {SessionId}")]
+    public static partial void LogDeleteHistoryStoreError(this ILogger logger, Exception ex, string sessionId);
+
     [VKMetricHistogram("vk.ai.psyche.efcore.echo.duration", Unit = "ms", Description = "Duration of EFCore Echo database operations in milliseconds.")]
     public static partial void RecordEchoOperation(double durationMs, [VKMetricTag("operation")] string operation, [VKMetricTag("success")] bool success);
 

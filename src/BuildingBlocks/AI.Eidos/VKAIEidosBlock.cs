@@ -1,7 +1,4 @@
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using VK.Blocks.AI.Eidos.Materialization.Internal;
-using VK.Blocks.AI.Eidos.Negotiation.Internal;
-using VK.Blocks.AI.Eidos.Schema.Internal;
 using VK.Blocks.Core;
 
 namespace VK.Blocks.AI.Eidos;
@@ -17,18 +14,9 @@ public sealed partial class VKAIEidosBlock
     {
         var services = builder.Services;
 
-        // Ensure standalone IVKOutputContractOrchestrator dependencies are satisfied even if individual features are not explicitly invoked (ARCH-08).
-        services.TryAddSingleton<IVKSchemaFactory, DefaultSchemaFactory>();
-        services.TryAddSingleton<IVKSchemaResolver, DefaultSchemaResolver>();
-        services.TryAddSingleton<IVKContractNegotiator, DefaultContractNegotiator>();
-        services.TryAddSingleton<IVKProviderCapabilityDetector, DefaultProviderCapabilityDetector>();
-        services.TryAddSingleton<IVKContractProjector, DefaultContractProjector>();
-        services.TryAddSingleton<IVKMaterializationValidator, DefaultMaterializationValidator>();
-        services.TryAddSingleton<IVKMaterializationBinder, DefaultMaterializationBinder>();
-        services.TryAddSingleton<IVKMaterializationRepairService, DefaultMaterializationRepairService>();
-        services.TryAddSingleton<IVKMaterializationRetryPolicy, DefaultMaterializationRetryPolicy>();
+        // Register only block-level orchestration and the VK.Blocks.AI seam; slice services are registered explicitly by Features (BB.06 / ARCH-08).
         services.TryAddSingleton<IVKOutputContractOrchestrator, DefaultOutputContractOrchestrator>();
-
         services.TryReplaceFallbackStructuredOutputProcessor<EidosStructuredOutputProcessor>();
+        builder.AddVKAIEidosDefaultFeatures();
     }
 }

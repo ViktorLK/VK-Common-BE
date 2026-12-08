@@ -7,6 +7,7 @@ namespace VK.Blocks.AI.Cortex;
 /// Options for Session Lifecycle slice.
 /// Follows BB.05.
 /// </summary>
+[VKOptions]
 public sealed partial record VKSessionLifecycleOptions : IVKToggleableBlockOptions
 {
     /// <summary>

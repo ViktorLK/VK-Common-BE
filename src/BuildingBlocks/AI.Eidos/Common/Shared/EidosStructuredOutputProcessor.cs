@@ -39,8 +39,29 @@ internal sealed class EidosStructuredOutputProcessor(
                 VKAIErrors.InvalidRequest("Structured output request must specify either TargetType or ContractName."));
         }
 
+        VKAIEidosExpressionMode? preferredMode = null;
+        if (request.PreferredMode.HasValue)
+        {
+            switch (request.PreferredMode.Value)
+            {
+                case VKStructuredOutputMode.StructuredOutput:
+                    preferredMode = VKAIEidosExpressionMode.StructuredOutput;
+                    break;
+                case VKStructuredOutputMode.PromptJson:
+                    preferredMode = VKAIEidosExpressionMode.PromptJson;
+                    break;
+                default:
+                    return VKResult.Failure<VKStructuredOutputPreparation>(
+                        VKAIErrors.InvalidRequest($"Structured output mode '{request.PreferredMode.Value}' is not supported."));
+            }
+        }
+
         var prepResult = await _orchestrator.PrepareAsync(
-            new VKAIEidosRequestArgs { ContractSpec = spec },
+            new VKAIEidosRequestArgs
+            {
+                ContractSpec = spec,
+                PreferredMode = preferredMode
+            },
             chatArgs,
             cancellationToken).ConfigureAwait(false);
 

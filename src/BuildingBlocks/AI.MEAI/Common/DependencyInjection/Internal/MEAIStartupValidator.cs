@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using VK.Blocks.Core;
@@ -48,6 +49,19 @@ internal sealed class MEAIStartupValidator(IServiceProvider serviceProvider) : I
             failures.Add("VKAIMEAIOptions.TransportResilience.InitialRetryDelay must be greater than or equal to TimeSpan.Zero.");
         }
 
+        if (transport.MaxRetryDelay < TimeSpan.Zero)
+        {
+            failures.Add("VKAIMEAIOptions.TransportResilience.MaxRetryDelay must be greater than or equal to TimeSpan.Zero.");
+        }
+
+        foreach (KeyValuePair<VKAIProviderType, TimeSpan> kvp in transport.ProviderAttemptTimeouts)
+        {
+            if (kvp.Value <= TimeSpan.Zero)
+            {
+                failures.Add($"VKAIMEAIOptions.TransportResilience.ProviderAttemptTimeouts[{kvp.Key}] must be greater than TimeSpan.Zero.");
+            }
+        }
+
         if (double.IsNaN(transport.BackoffMultiplier) ||
             double.IsInfinity(transport.BackoffMultiplier) ||
             transport.BackoffMultiplier < 1.0)
@@ -61,8 +75,7 @@ internal sealed class MEAIStartupValidator(IServiceProvider serviceProvider) : I
         }
 
         // [CS.07] Documented fallback when root VKAIOptions is omitted in standalone MEAI setups.
-        VKAIOptions? aiOptions = _serviceProvider.GetService<IOptions<VKAIOptions>>()?.Value
-            ?? _serviceProvider.GetService<VKAIOptions>();
+        VKAIOptions? aiOptions = _serviceProvider.GetService<VKAIOptions>();
         bool allowNoOp = transport.AllowNoOpResilience || (aiOptions?.AllowNoOpResilience == true);
 
         if (!allowNoOp)
@@ -82,15 +95,67 @@ internal sealed class MEAIStartupValidator(IServiceProvider serviceProvider) : I
             }
         }
 
+        if (options.ProviderSettings.Count > 0)
+        {
+            HashSet<VKAIProviderType> registeredProviders = _serviceProvider
+                .GetServices<IVKMEAIProviderAdapter>()
+                .Select(static a => a.Provider)
+                .ToHashSet();
+
+            foreach (KeyValuePair<string, VKAIMEAIProviderSettings> entry in options.ProviderSettings)
+            {
+                if (!registeredProviders.Contains(entry.Value.Provider))
+                {
+                    failures.Add(
+                        $"Configured AI provider '{entry.Key}' ({entry.Value.Provider}) has no registered IVKMEAIProviderAdapter.");
+                }
+            }
+        }
+
         if (transport.MaxRetries >= 0 && transport.AttemptTimeout > TimeSpan.Zero)
         {
             TimeSpan turnDeadline = aiOptions?.TurnDeadline ?? VKAIConstants.DefaultTurnDeadline;
             long singleConnectionAttempts = (long)transport.MaxRetries + 1;
-            if ((Int128)transport.AttemptTimeout.Ticks * singleConnectionAttempts > turnDeadline.Ticks)
+            double maxRetryDelayMs = transport.MaxRetryDelay >= TimeSpan.Zero
+                ? transport.MaxRetryDelay.TotalMilliseconds
+                : double.MaxValue;
+            double totalBackoffMs = 0;
+            for (int retryIndex = 0; retryIndex < transport.MaxRetries; retryIndex++)
+            {
+                double rawDelayMs = transport.InitialRetryDelay.TotalMilliseconds * Math.Pow(transport.BackoffMultiplier, retryIndex);
+                totalBackoffMs += Math.Min(maxRetryDelayMs, rawDelayMs);
+            }
+
+            long backoffTicks = double.IsFinite(totalBackoffMs)
+                ? (long)Math.Min(TimeSpan.MaxValue.Ticks, totalBackoffMs * TimeSpan.TicksPerMillisecond)
+                : TimeSpan.MaxValue.Ticks;
+
+            TimeSpan maxEffectiveAttemptTimeout = transport.AttemptTimeout;
+            foreach (TimeSpan overrideTimeout in transport.ProviderAttemptTimeouts.Values)
+            {
+                if (overrideTimeout > maxEffectiveAttemptTimeout)
+                {
+                    maxEffectiveAttemptTimeout = overrideTimeout;
+                }
+            }
+
+            if (((Int128)maxEffectiveAttemptTimeout.Ticks * singleConnectionAttempts) + backoffTicks > turnDeadline.Ticks)
             {
                 failures.Add(
-                    $"Transport time budget violation: (MaxRetries + 1) * AttemptTimeout ({singleConnectionAttempts} * {transport.AttemptTimeout.TotalSeconds:0.###}s) exceeds TurnDeadline ({turnDeadline.TotalSeconds:0.###}s).");
+                    $"Transport time budget violation: (MaxRetries + 1) * AttemptTimeout + backoff ({singleConnectionAttempts} * {maxEffectiveAttemptTimeout.TotalSeconds:0.###}s + {totalBackoffMs:0}ms) exceeds TurnDeadline ({turnDeadline.TotalSeconds:0.###}s).");
             }
+        }
+
+        if (options.ChainSettings.EnableInjectionGuard && _serviceProvider.GetService<IVKInjectionDetector>() is null)
+        {
+            failures.Add(
+                "VKAIMEAIOptions.ChainSettings.EnableInjectionGuard is true, but no IVKInjectionDetector is registered. Enable VKInjectionOptions (AddVKInjection(o => o with { Enabled = true })) or set EnableInjectionGuard = false.");
+        }
+
+        if (options.ChainSettings.EnablePrivacy && _serviceProvider.GetService<IVKPrivacyFilter>() is null)
+        {
+            failures.Add(
+                "VKAIMEAIOptions.ChainSettings.EnablePrivacy is true, but no IVKPrivacyFilter is registered. Enable VKPrivacyOptions (AddVKPrivacy(o => o with { Enabled = true })) or set EnablePrivacy = false.");
         }
 
         return failures.Count > 0

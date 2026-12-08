@@ -6,7 +6,6 @@ using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
 using VK.Blocks.Core;
 using VK.Blocks.Resilience;
 
@@ -19,21 +18,30 @@ namespace VK.Blocks.AI.MEAI.Common.Shared;
 // [AP.01] [OR.03] [CS.03] [CS.06]
 internal sealed class AIMEAITransportResilienceHandler : DelegatingHandler
 {
-    private const string Http5xxErrorPrefix = "Http.5";
+    private const string Http502ErrorCode = "Http.502";
+    private const string Http503ErrorCode = "Http.503";
     private const string HttpTransientErrorCode = "Http.Transient";
+    private const string HttpOutcomeUnknownErrorCode = "Http.OutcomeUnknown";
+    private const long MaxRetryableRequestBodyBytes = 16 * 1024 * 1024;
 
     private readonly string _clientName;
     private readonly IServiceProvider _serviceProvider;
+    private readonly VKAIProviderType? _provider;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="AIMEAITransportResilienceHandler"/> class.
     /// </summary>
     /// <param name="clientName">The named HttpClient identifier used for operation diagnostics.</param>
     /// <param name="serviceProvider">The service provider used to resolve <see cref="IVKPolicyRegistry"/> and options.</param>
-    public AIMEAITransportResilienceHandler(string clientName, IServiceProvider serviceProvider)
+    /// <param name="provider">Optional provider type associated with the named HttpClient.</param>
+    public AIMEAITransportResilienceHandler(
+        string clientName,
+        IServiceProvider serviceProvider,
+        VKAIProviderType? provider = null)
     {
         _clientName = VKGuard.NotNullOrWhiteSpace(clientName);
         _serviceProvider = VKGuard.NotNull(serviceProvider);
+        _provider = provider;
     }
 
     /// <inheritdoc />
@@ -45,12 +53,10 @@ internal sealed class AIMEAITransportResilienceHandler : DelegatingHandler
         VKGuard.NotNull(request);
 
         VKAIMEAITransportResilienceOptions transportOptions =
-            _serviceProvider.GetService<IOptions<VKAIMEAIOptions>>()?.Value.TransportResilience
-            ?? _serviceProvider.GetService<VKAIMEAIOptions>()?.TransportResilience
+            _serviceProvider.GetService<VKAIMEAIOptions>()?.TransportResilience
             ?? new VKAIMEAITransportResilienceOptions();
 
-        VKAIOptions? aiOptions = _serviceProvider.GetService<IOptions<VKAIOptions>>()?.Value
-            ?? _serviceProvider.GetService<VKAIOptions>();
+        VKAIOptions? aiOptions = _serviceProvider.GetService<VKAIOptions>();
         bool allowNoOp = transportOptions.AllowNoOpResilience || (aiOptions?.AllowNoOpResilience == true);
 
         // [CS.07] Fail fast unless AllowNoOpResilience is explicitly opted in.
@@ -67,12 +73,21 @@ internal sealed class AIMEAITransportResilienceHandler : DelegatingHandler
         }
 
         TimeProvider timeProvider = _serviceProvider.GetService<TimeProvider>() ?? TimeProvider.System;
-        string pipelineName = string.IsNullOrWhiteSpace(transportOptions.PipelineName)
+        string basePipelineName = string.IsNullOrWhiteSpace(transportOptions.PipelineName)
             ? VKAIConstants.AIModelCallPipelineName
             : transportOptions.PipelineName;
+        string pipelineName = string.Equals(basePipelineName, VKAIConstants.AIModelCallPipelineName, StringComparison.Ordinal)
+            ? VKAIMEAIDiagnosticsConstants.GetTransportPipelineName(_clientName)
+            : $"{basePipelineName}:{_clientName}";
+
+        TimeSpan attemptTimeout = _provider.HasValue &&
+            transportOptions.ProviderAttemptTimeouts.TryGetValue(_provider.Value, out TimeSpan providerTimeout) &&
+            providerTimeout > TimeSpan.Zero
+                ? providerTimeout
+                : transportOptions.AttemptTimeout;
 
         // [OR.03] [MEA-06] Transport resilience owns per-attempt timeout and bounded transient retry only;
-        // circuit state (OWN-CONN-HEALTH) and 429/401 routing decisions belong to AI.Synapse / AIFailoverChatClient.
+        // circuit state (OWN-CONN-HEALTH) and 429/401/long-Retry-After routing decisions belong to AI.Synapse / AIFailoverChatClient.
         IVKResiliencePipeline pipeline = registry.GetOrAddPipeline(
             pipelineName,
             builder => builder
@@ -82,8 +97,9 @@ internal sealed class AIMEAITransportResilienceHandler : DelegatingHandler
                     initialDelay: transportOptions.InitialRetryDelay,
                     backoffMultiplier: transportOptions.BackoffMultiplier,
                     useJitter: true,
+                    maxDelay: transportOptions.MaxRetryDelay,
                     shouldRetry: ShouldRetryTransportError)
-                .AddAttemptTimeout(transportOptions.AttemptTimeout)
+                .AddAttemptTimeout(attemptTimeout)
                 .Build());
 
         MEAIResilienceContextScope? scope = MEAIResilienceContextScope.Current;
@@ -97,6 +113,40 @@ internal sealed class AIMEAITransportResilienceHandler : DelegatingHandler
             scope?.RecordHttpFailure(statusCode: null, retryAfter: null, VKAIFailureDisposition.RequestNotAccepted);
             throw new HttpRequestException(
                 $"Transport resilience attempt cap ({context.MaxTotalAttempts}) exceeded before sending request on pipeline '{pipelineName}'.");
+        }
+
+        byte[]? bufferedBody = null;
+        bool canCloneForRetry = transportOptions.MaxRetries > 0 && context.IsIdempotent;
+        if (canCloneForRetry && request.Content is not null)
+        {
+            long? contentLength = request.Content.Headers.ContentLength;
+            if (!contentLength.HasValue || contentLength.Value > MaxRetryableRequestBodyBytes)
+            {
+                // Avoid consuming non-seekable streams with unknown length or payloads exceeding the buffer cap.
+                canCloneForRetry = false;
+            }
+            else
+            {
+                try
+                {
+                    bufferedBody = await request.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
+                    if (bufferedBody.LongLength > MaxRetryableRequestBodyBytes)
+                    {
+                        bufferedBody = null;
+                        canCloneForRetry = false;
+                    }
+                }
+                catch (HttpRequestException)
+                {
+                    bufferedBody = null;
+                    canCloneForRetry = false;
+                }
+            }
+        }
+
+        if (!canCloneForRetry)
+        {
+            context = context.WithIdempotent(false);
         }
 
         HttpResponseMessage? lastServerErrorResponse = null;
@@ -113,9 +163,12 @@ internal sealed class AIMEAITransportResilienceHandler : DelegatingHandler
                     lastTransientException = null;
                     scope?.ResetAttemptDiagnostics();
 
+                    HttpRequestMessage? clonedRequest = canCloneForRetry ? CloneRequest(request, bufferedBody) : null;
+                    HttpRequestMessage attemptRequest = clonedRequest ?? request;
+
                     try
                     {
-                        HttpResponseMessage response = await base.SendAsync(request, ct).ConfigureAwait(false);
+                        HttpResponseMessage response = await base.SendAsync(attemptRequest, ct).ConfigureAwait(false);
                         int statusCode = (int)response.StatusCode;
 
                         if (response.StatusCode == HttpStatusCode.TooManyRequests)
@@ -136,7 +189,7 @@ internal sealed class AIMEAITransportResilienceHandler : DelegatingHandler
                             return VKResult.Success(response);
                         }
 
-                        if (response.StatusCode == HttpStatusCode.RequestTimeout)
+                        if (response.StatusCode is HttpStatusCode.RequestTimeout or HttpStatusCode.GatewayTimeout)
                         {
                             scope?.RecordHttpFailure(statusCode, retryAfter: null, VKAIFailureDisposition.OutcomeUnknown);
                             return VKResult.Success(response);
@@ -151,22 +204,31 @@ internal sealed class AIMEAITransportResilienceHandler : DelegatingHandler
                         if (statusCode >= 500)
                         {
                             TimeSpan? retryAfter = AIMEAIRetryAfterHelper.Extract(response.Headers, timeProvider);
+                            bool isRetryableTransport5xx = response.StatusCode is HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable;
+                            if (!isRetryableTransport5xx)
+                            {
+                                VKAIFailureDisposition nonRetryDisposition = response.StatusCode is HttpStatusCode.NotImplemented or HttpStatusCode.HttpVersionNotSupported
+                                    ? VKAIFailureDisposition.TerminalRejected
+                                    : VKAIFailureDisposition.None;
+                                scope?.RecordHttpFailure(statusCode, retryAfter, nonRetryDisposition);
+                                return VKResult.Success(response);
+                            }
+
+                            if (retryAfter.HasValue && retryAfter.Value > transportOptions.MaxRetryDelay)
+                            {
+                                // Do not stall transport retries on long Retry-After hints; surface immediately to failover.
+                                scope?.RecordHttpFailure(statusCode, retryAfter, VKAIFailureDisposition.RequestNotAccepted);
+                                return VKResult.Success(response);
+                            }
+
                             if (retryAfter.HasValue)
                             {
                                 ctx.RetryAfter = retryAfter;
                             }
 
-                            VKAIFailureDisposition disposition = response.StatusCode switch
-                            {
-                                HttpStatusCode.ServiceUnavailable or HttpStatusCode.BadGateway => VKAIFailureDisposition.RequestNotAccepted,
-                                HttpStatusCode.GatewayTimeout => VKAIFailureDisposition.OutcomeUnknown,
-                                _ => VKAIFailureDisposition.None
-                            };
-
-                            scope?.RecordHttpFailure(statusCode, retryAfter, disposition);
+                            scope?.RecordHttpFailure(statusCode, retryAfter, VKAIFailureDisposition.RequestNotAccepted);
                             lastServerErrorResponse = response;
-                            return VKResult.Failure<HttpResponseMessage>(
-                                new VKError($"Http.{statusCode}", $"HTTP server error {statusCode}"));
+                            return VKResult.Failure<HttpResponseMessage>(CreateHttpServerError(statusCode));
                         }
 
                         return VKResult.Success(response);
@@ -177,21 +239,27 @@ internal sealed class AIMEAITransportResilienceHandler : DelegatingHandler
                         scope?.RecordHttpFailure((int?)ex.StatusCode, retryAfter: null, disposition);
                         lastTransientException = ex;
                         return VKResult.Failure<HttpResponseMessage>(
-                            new VKError(HttpTransientErrorCode, ex.Message));
+                            disposition == VKAIFailureDisposition.OutcomeUnknown
+                                ? CreateOutcomeUnknownError(ex.Message)
+                                : CreateTransientError(ex.Message));
                     }
                     catch (TimeoutException ex) when (!cancellationToken.IsCancellationRequested)
                     {
                         scope?.RecordHttpFailure(statusCode: null, retryAfter: null, VKAIFailureDisposition.OutcomeUnknown);
                         lastTransientException = ex;
                         return VKResult.Failure<HttpResponseMessage>(
-                            new VKError(HttpTransientErrorCode, ex.Message));
+                            CreateOutcomeUnknownError(ex.Message));
                     }
                     catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested && !ct.IsCancellationRequested)
                     {
                         scope?.RecordHttpFailure(statusCode: null, retryAfter: null, VKAIFailureDisposition.OutcomeUnknown);
                         lastTransientException = ex.InnerException is TimeoutException timeoutEx ? timeoutEx : ex;
                         return VKResult.Failure<HttpResponseMessage>(
-                            new VKError(HttpTransientErrorCode, lastTransientException.Message));
+                            CreateOutcomeUnknownError(lastTransientException.Message));
+                    }
+                    finally
+                    {
+                        clonedRequest?.Dispose();
                     }
                 },
                 context: context,
@@ -229,10 +297,54 @@ internal sealed class AIMEAITransportResilienceHandler : DelegatingHandler
         throw new HttpRequestException($"Transport resilience pipeline '{pipelineName}' failed: {result.FirstError.Description}");
     }
 
+    private static VKError CreateHttpServerError(int statusCode)
+        => new($"Http.{statusCode}", $"HTTP server error {statusCode}");
+
+    private static VKError CreateTransientError(string message)
+        => new(HttpTransientErrorCode, message);
+
+    private static VKError CreateOutcomeUnknownError(string message)
+        => new(HttpOutcomeUnknownErrorCode, message);
+
     private static bool ShouldRetryTransportError(VKError error) =>
-        error.Code.StartsWith(Http5xxErrorPrefix, StringComparison.Ordinal) ||
-        error.Code.StartsWith(HttpTransientErrorCode, StringComparison.Ordinal) ||
-        error.Code == VKResilienceErrors.Timeout.Code;
+        string.Equals(error.Code, Http502ErrorCode, StringComparison.Ordinal) ||
+        string.Equals(error.Code, Http503ErrorCode, StringComparison.Ordinal) ||
+        string.Equals(error.Code, HttpTransientErrorCode, StringComparison.Ordinal);
+
+    private static HttpRequestMessage CloneRequest(HttpRequestMessage source, byte[]? bufferedBody)
+    {
+        HttpRequestMessage clone = new(source.Method, source.RequestUri)
+        {
+            Version = source.Version,
+            VersionPolicy = source.VersionPolicy
+        };
+
+        foreach (var header in source.Headers)
+        {
+            clone.Headers.TryAddWithoutValidation(header.Key, header.Value);
+        }
+
+        foreach (var option in source.Options)
+        {
+            clone.Options.Set(new HttpRequestOptionsKey<object?>(option.Key), option.Value);
+        }
+
+        if (bufferedBody is not null)
+        {
+            ByteArrayContent content = new(bufferedBody);
+            if (source.Content is not null)
+            {
+                foreach (var header in source.Content.Headers)
+                {
+                    content.Headers.TryAddWithoutValidation(header.Key, header.Value);
+                }
+            }
+
+            clone.Content = content;
+        }
+
+        return clone;
+    }
 
     private static VKAIFailureDisposition ClassifyHttpRequestExceptionDisposition(HttpRequestException exception) =>
         exception.HttpRequestError switch

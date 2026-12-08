@@ -34,10 +34,10 @@ public sealed partial class VKAIMEAIBlock
         services.TryAddSingleton(TimeProvider.System);
 
         // 2. Resilient HttpClient for AI transport with per-provider transport resilience pipeline isolation (OWN-TRANSPORT-RESILIENCE, MEA-06)
-        ConfigureResilientHttpClient(services, VKAIMEAIDiagnosticsConstants.HttpClientName);
+        ConfigureResilientHttpClient(services, VKAIMEAIDiagnosticsConstants.HttpClientName, provider: null);
         foreach (var providerType in Enum.GetValues<VKAIProviderType>())
         {
-            ConfigureResilientHttpClient(services, VKAIMEAIDiagnosticsConstants.GetHttpClientName(providerType));
+            ConfigureResilientHttpClient(services, VKAIMEAIDiagnosticsConstants.GetHttpClientName(providerType), providerType);
         }
 
         // 3. Register all default capability slices via their respective [VKFeature] hubs (BB.06)
@@ -54,72 +54,59 @@ public sealed partial class VKAIMEAIBlock
         Func<VKAIMEAIProviderSettings, VKAIMEAIOptions, IServiceProvider, TClient> factory)
         where TClient : class
     {
+        services.TryAddSingleton<MEAIClientRegistry<TClient>>();
+
         services.TryAddSingleton(sp =>
         {
-            var options = sp.GetRequiredService<IOptions<VKAIMEAIOptions>>().Value;
-            var providerOptions = ResolveProviderOptions(options, null);
-            return factory(providerOptions, options, sp);
+            var options = sp.GetRequiredService<VKAIMEAIOptions>();
+            var (canonicalKey, providerOptions) = ResolveCanonicalProviderOptions(options, null);
+            var registry = sp.GetRequiredService<MEAIClientRegistry<TClient>>();
+            return registry.GetOrAdd(canonicalKey, () => factory(providerOptions, options, sp));
         });
 
         services.TryAddKeyedSingleton<TClient>(KeyedService.AnyKey, (sp, key) =>
         {
-            var options = sp.GetRequiredService<IOptions<VKAIMEAIOptions>>().Value;
-            var providerOptions = ResolveProviderOptions(options, key);
-            return factory(providerOptions, options, sp);
+            var options = sp.GetRequiredService<VKAIMEAIOptions>();
+            var (canonicalKey, providerOptions) = ResolveCanonicalProviderOptions(options, key);
+            var registry = sp.GetRequiredService<MEAIClientRegistry<TClient>>();
+            return registry.GetOrAdd(canonicalKey, () => factory(providerOptions, options, sp));
         });
     }
 
-    private static void ConfigureResilientHttpClient(IServiceCollection services, string clientName)
+    private static void ConfigureResilientHttpClient(IServiceCollection services, string clientName, VKAIProviderType? provider)
     {
         // [OR.03]
         services.AddHttpClient(clientName)
-            .AddHttpMessageHandler(sp => new AIMEAITransportResilienceHandler(clientName, sp));
+            .AddHttpMessageHandler(sp => new AIMEAITransportResilienceHandler(clientName, sp, provider));
     }
 
-    internal static void ReplaceIfFallbackOrAddSingleton<TInterface, TImplementation>(IServiceCollection services)
+    internal static void ReplaceContractFallbackOrAdd<TInterface, TImplementation>(
+        IServiceCollection services,
+        ServiceLifetime lifetime)
         where TInterface : class
         where TImplementation : class, TInterface
     {
         var descriptor = System.Linq.Enumerable.FirstOrDefault(services, s => s.ServiceType == typeof(TInterface));
         if (descriptor is null)
         {
-            services.AddSingleton<TInterface, TImplementation>();
+            services.Add(ServiceDescriptor.Describe(typeof(TInterface), typeof(TImplementation), lifetime));
             return;
         }
 
-        var isFallback = descriptor.ImplementationType?.Name.StartsWith("NoOp", StringComparison.OrdinalIgnoreCase) == true ||
-                         descriptor.ImplementationType?.Name.StartsWith("Default", StringComparison.OrdinalIgnoreCase) == true;
-        if (isFallback)
+        // [ARCH-05] [AP.06] Replace only Fallback-tier defaults owned by the VK.Blocks.AI contract assembly;
+        // preserve any host-registered custom implementation regardless of registration order.
+        if (descriptor.ImplementationType?.Assembly == typeof(VKAIBlock).Assembly)
         {
-            services.Replace(ServiceDescriptor.Singleton<TInterface, TImplementation>());
+            services.Replace(ServiceDescriptor.Describe(typeof(TInterface), typeof(TImplementation), lifetime));
         }
-    }
-
-    internal static void ReplaceChatEnginePreservingDecorator(IServiceCollection services)
-    {
-        var descriptor = System.Linq.Enumerable.FirstOrDefault(services, s => s.ServiceType == typeof(IVKChatEngine));
-        if (descriptor is null)
-        {
-            services.AddScoped<IVKChatEngine, DefaultChatEngine>();
-            return;
-        }
-
-        // Check if existing descriptor is already decorating (e.g. VKGovernanceChatDecorator factory)
-        var isDecorator = descriptor.ImplementationFactory is not null &&
-                          descriptor.ImplementationType is null &&
-                          descriptor.ImplementationInstance is null;
-
-        if (isDecorator)
-        {
-            // Decorator factory already present, register DefaultChatEngine as a fallback / inner resolve candidate
-            services.TryAddScoped<DefaultChatEngine>();
-            return;
-        }
-
-        services.Replace(ServiceDescriptor.Scoped<IVKChatEngine, DefaultChatEngine>());
     }
 
     internal static VKAIMEAIProviderSettings ResolveProviderOptions(VKAIMEAIOptions options, object? serviceKey)
+        => ResolveCanonicalProviderOptions(options, serviceKey).Settings;
+
+    internal static (string CanonicalKey, VKAIMEAIProviderSettings Settings) ResolveCanonicalProviderOptions(
+        VKAIMEAIOptions options,
+        object? serviceKey)
     {
         VKGuard.NotNull(options);
 
@@ -134,38 +121,54 @@ public sealed partial class VKAIMEAIBlock
             var keyStr = serviceKey.ToString();
             if (!string.IsNullOrWhiteSpace(keyStr) && options.ProviderSettings.TryGetValue(keyStr, out var directMatch))
             {
-                return directMatch;
+                return (keyStr, directMatch);
             }
 
-            // 2. VKAIProviderType enum match (either enum object or matching string)
+            // 2. VKAIProviderType enum match (prefer DefaultProvider when multiple entries share the same provider type)
             VKAIProviderType? targetType = serviceKey is VKAIProviderType pt ? pt :
                 (Enum.TryParse<VKAIProviderType>(keyStr, ignoreCase: true, out var parsed) ? parsed : null);
 
             if (targetType.HasValue)
             {
-                foreach (var (_, provOpt) in options.ProviderSettings)
+                if (!string.IsNullOrWhiteSpace(options.DefaultProvider) &&
+                    options.ProviderSettings.TryGetValue(options.DefaultProvider, out var defaultTypeMatch) &&
+                    defaultTypeMatch.Provider == targetType.Value)
+                {
+                    return (options.DefaultProvider, defaultTypeMatch);
+                }
+
+                foreach (var (key, provOpt) in options.ProviderSettings)
                 {
                     if (provOpt.Provider == targetType.Value)
                     {
-                        return provOpt;
+                        return (key, provOpt);
                     }
                 }
             }
+
+            throw new NotSupportedException(
+                $"AI provider '{serviceKey}' is not configured in VKAIMEAIOptions.ProviderSettings.");
         }
 
-        // 3. Fallback to DefaultProvider
+        // 3. Fallback to DefaultProvider only when no explicit serviceKey was requested.
         if (options.ProviderSettings.TryGetValue(options.DefaultProvider, out var defaultOpt))
         {
-            return defaultOpt;
+            return (options.DefaultProvider, defaultOpt);
         }
 
         // 4. First configured provider
-        return System.Linq.Enumerable.First(options.ProviderSettings.Values);
+        var first = System.Linq.Enumerable.First(options.ProviderSettings);
+        return (first.Key, first.Value);
     }
 
     // [SG Hook]
     static partial void ValidateBlockCustom(VKAIMEAIOptions options, System.Collections.Generic.List<string> failures)
     {
+        if (options.ChainSettings.EnableTokenGovernance && options.ChainSettings.MaxContextTokens <= 0)
+        {
+            failures.Add("VKAIMEAIOptions.ChainSettings.MaxContextTokens must be greater than 0 when EnableTokenGovernance is true.");
+        }
+
         if (options.ProviderSettings.Count > 0 && !options.ProviderSettings.ContainsKey(options.DefaultProvider))
         {
             failures.Add($"Default provider '{options.DefaultProvider}' must be present in configured Providers dictionary.");
@@ -178,9 +181,17 @@ public sealed partial class VKAIMEAIBlock
                 failures.Add($"Provider '{key}' has an undefined provider type '{(int)providerOpt.Provider}'.");
             }
 
-            if (providerOpt.Provider == VKAIProviderType.AzureOpenAI && string.IsNullOrWhiteSpace(providerOpt.Endpoint))
+            if (providerOpt.Provider is VKAIProviderType.AzureOpenAI or VKAIProviderType.Ollama or VKAIProviderType.Custom &&
+                string.IsNullOrWhiteSpace(providerOpt.Endpoint))
             {
-                failures.Add($"Provider '{key}' configured as AzureOpenAI requires a non-empty Endpoint.");
+                failures.Add($"Provider '{key}' configured as {providerOpt.Provider} requires a non-empty Endpoint.");
+            }
+
+            if (!string.IsNullOrWhiteSpace(providerOpt.Endpoint) &&
+                (!Uri.TryCreate(providerOpt.Endpoint, UriKind.Absolute, out var endpointUri) ||
+                 (endpointUri.Scheme != Uri.UriSchemeHttp && endpointUri.Scheme != Uri.UriSchemeHttps)))
+            {
+                failures.Add($"Provider '{key}' Endpoint must be an absolute HTTP or HTTPS URI.");
             }
         }
     }

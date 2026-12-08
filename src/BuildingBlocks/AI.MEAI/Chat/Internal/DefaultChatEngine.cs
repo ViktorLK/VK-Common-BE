@@ -5,7 +5,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
 using VK.Blocks.AI.MEAI.Common.Shared;
 using VK.Blocks.Core;
 
@@ -19,26 +18,43 @@ internal sealed class DefaultChatEngine(
     IChatClient chatClient,
     IVKJsonSerializer jsonSerializer,
     IServiceProvider serviceProvider,
-    IOptions<VKAIMEAIOptions>? extensionsOptions = null,
-    IOptions<VKChatOptions>? chatOptions = null,
+    VKAIMEAIOptions? extensionsOptions = null,
+    VKChatOptions? chatOptions = null,
     IEnumerable<IVKAtomicTool>? registeredTools = null,
-    IEnumerable<IVKAtomicToolFilter>? toolFilters = null) : IVKChatEngine
+    IEnumerable<IVKAtomicToolFilter>? toolFilters = null,
+    IEnumerable<IVKMEAIProviderAdapter>? providerAdapters = null,
+    ResponseSchemaCache? schemaCache = null,
+    IVKAtomicToolApprovalHandler? approvalHandler = null,
+    VKAIMEAIAtomicToolsOptions? atomicToolsOptions = null,
+    TimeProvider? timeProvider = null,
+    IVKAIRoutingPolicy? routingPolicy = null) : IVKChatEngine
 {
     private readonly IChatClient _defaultChatClient = VKGuard.NotNull(chatClient);
     private readonly IVKJsonSerializer _jsonSerializer = VKGuard.NotNull(jsonSerializer);
     private readonly IServiceProvider _serviceProvider = VKGuard.NotNull(serviceProvider);
-    private readonly IOptions<VKAIMEAIOptions>? _extensionsOptions = extensionsOptions;
-    private readonly IOptions<VKChatOptions>? _chatOptions = chatOptions;
+    private readonly VKAIMEAIOptions? _extensionsOptions = extensionsOptions;
+    private readonly VKChatOptions? _chatOptions = chatOptions;
     private readonly IEnumerable<IVKAtomicTool> _registeredTools = registeredTools ?? [];
     private readonly IEnumerable<IVKAtomicToolFilter> _toolFilters = toolFilters ?? [];
+    private readonly IReadOnlyList<IVKMEAIProviderAdapter> _providerAdapters = [.. (providerAdapters ?? VKGuard.NotNull(serviceProvider).GetServices<IVKMEAIProviderAdapter>())];
+    private readonly ResponseSchemaCache? _schemaCache = schemaCache;
+    private readonly IVKAtomicToolApprovalHandler? _approvalHandler = approvalHandler ?? serviceProvider.GetService<IVKAtomicToolApprovalHandler>();
+    private readonly VKAIMEAIAtomicToolsOptions? _atomicToolsOptions = atomicToolsOptions ?? serviceProvider.GetService<VKAIMEAIAtomicToolsOptions>();
+    private readonly TimeProvider _timeProvider = timeProvider ?? serviceProvider.GetService<TimeProvider>() ?? TimeProvider.System;
+    private readonly IVKAIRoutingPolicy? _routingPolicy = routingPolicy ?? serviceProvider.GetService<IVKAIRoutingPolicy>();
 
-    private IChatClient ResolveChatClient(VKAIProviderType? provider)
+    private IChatClient ResolveChatClient(VKAIProviderType? provider, string? routingProfile)
     {
+        if (_routingPolicy is { IsNoOp: false } &&
+            (!provider.HasValue || !string.IsNullOrWhiteSpace(routingProfile)))
+        {
+            return _defaultChatClient;
+        }
+
         if (provider.HasValue)
         {
             return _serviceProvider.GetKeyedService<IChatClient>(provider.Value)
-                ?? _serviceProvider.GetKeyedService<IChatClient>(provider.Value.ToString())
-                ?? _defaultChatClient;
+                ?? throw new NotSupportedException($"AI provider '{provider.Value}' is not configured.");
         }
         return _defaultChatClient;
     }
@@ -53,9 +69,14 @@ internal sealed class DefaultChatEngine(
         try
         {
             var chatMessages = ChatMessageMapper.Map(messages);
+            if (chatMessages.Count == 0)
+            {
+                return VKResult.Failure<VKChatResponse>(VKAIErrors.InvalidRequest("Messages must not be empty."));
+            }
+
             var options = BuildChatOptions(args);
 
-            var client = ResolveChatClient(args?.Provider);
+            var client = ResolveChatClient(args?.Provider ?? _chatOptions?.Provider, args?.RoutingProfile);
             var response = await client.GetResponseAsync(chatMessages, options, cancellationToken).ConfigureAwait(false);
             var result = ChatMessageMapper.MapToVKResponse(response);
 
@@ -63,7 +84,7 @@ internal sealed class DefaultChatEngine(
         }
         catch (Exception ex)
         {
-            return AIMEAIErrorMapper.MapToResult<VKChatResponse>(ex, _serviceProvider.GetServices<IVKMEAIProviderAdapter>());
+            return AIMEAIErrorMapper.MapToResult<VKChatResponse>(ex, _timeProvider, _providerAdapters);
         }
     }
 
@@ -74,26 +95,39 @@ internal sealed class DefaultChatEngine(
     {
         VKGuard.NotNull(messages);
 
-        var chatMessages = ChatMessageMapper.Map(messages);
-        var options = BuildChatOptions(args);
-
         IAsyncEnumerator<ChatResponseUpdate>? enumerator = null;
         Exception? caughtInitException = null;
+        bool hasEmptyMessages = false;
 
         try
         {
-            var client = ResolveChatClient(args?.Provider);
-            enumerator = client.GetStreamingResponseAsync(chatMessages, options, cancellationToken)
-                .GetAsyncEnumerator(cancellationToken);
+            var chatMessages = ChatMessageMapper.Map(messages);
+            if (chatMessages.Count == 0)
+            {
+                hasEmptyMessages = true;
+            }
+            else
+            {
+                var options = BuildChatOptions(args);
+                var client = ResolveChatClient(args?.Provider ?? _chatOptions?.Provider, args?.RoutingProfile);
+                enumerator = client.GetStreamingResponseAsync(chatMessages, options, cancellationToken)
+                    .GetAsyncEnumerator(cancellationToken);
+            }
         }
         catch (Exception ex)
         {
             caughtInitException = ex;
         }
 
+        if (hasEmptyMessages)
+        {
+            yield return VKResult.Failure<VKChatStreamingResponse>(VKAIErrors.InvalidRequest("Messages must not be empty."));
+            yield break;
+        }
+
         if (caughtInitException is not null)
         {
-            yield return AIMEAIErrorMapper.MapToResult<VKChatStreamingResponse>(caughtInitException, _serviceProvider.GetServices<IVKMEAIProviderAdapter>());
+            yield return AIMEAIErrorMapper.MapToResult<VKChatStreamingResponse>(caughtInitException, _timeProvider, _providerAdapters);
             yield break;
         }
 
@@ -102,7 +136,9 @@ internal sealed class DefaultChatEngine(
             yield break;
         }
 
-        bool finalChunkEmitted = false;
+        VKAITokenUsage? pendingUsage = null;
+        string? lastModelId = null;
+        IDictionary<string, object?>? lastMetadata = null;
 
         try
         {
@@ -126,7 +162,7 @@ internal sealed class DefaultChatEngine(
 
                 if (moveException is not null)
                 {
-                    yield return AIMEAIErrorMapper.MapToResult<VKChatStreamingResponse>(moveException, _serviceProvider.GetServices<IVKMEAIProviderAdapter>());
+                    yield return AIMEAIErrorMapper.MapToResult<VKChatStreamingResponse>(moveException, _timeProvider, _providerAdapters);
                     yield break;
                 }
 
@@ -135,8 +171,9 @@ internal sealed class DefaultChatEngine(
                     break;
                 }
 
+                lastModelId = update.ModelId ?? lastModelId;
                 string? reasoningDelta = null;
-                VKAITokenUsage? usage = null;
+                List<VKToolCall>? toolCalls = null;
 
                 if (update.Contents is not null)
                 {
@@ -148,25 +185,55 @@ internal sealed class DefaultChatEngine(
                         }
                         else if (content is UsageContent uc && uc.Details is not null)
                         {
-                            usage = new VKAITokenUsage
+                            pendingUsage = new VKAITokenUsage
                             {
                                 InputTokens = uc.Details.InputTokenCount.GetValueOrDefault(),
                                 OutputTokens = uc.Details.OutputTokenCount.GetValueOrDefault()
                             };
                         }
+                        else if (content is FunctionCallContent fcc)
+                        {
+                            toolCalls ??= [];
+                            var toolArgs = new Dictionary<string, object>();
+                            if (fcc.Arguments is not null)
+                            {
+                                foreach (var (k, v) in fcc.Arguments)
+                                {
+                                    if (v is not null)
+                                    {
+                                        toolArgs[k] = v;
+                                    }
+                                }
+                            }
+
+                            toolCalls.Add(new VKToolCall
+                            {
+                                Id = fcc.CallId,
+                                Name = fcc.Name,
+                                Arguments = toolArgs
+                            });
+                        }
                     }
                 }
 
-                bool isFinal = update.FinishReason is not null;
-                if (isFinal)
+                Dictionary<string, object?>? chunkMetadata = update.AdditionalProperties is not null
+                    ? new Dictionary<string, object?>(update.AdditionalProperties)
+                    : null;
+                if (toolCalls is not null)
                 {
-                    finalChunkEmitted = true;
+                    chunkMetadata ??= [];
+                    chunkMetadata["vk.toolCalls"] = toolCalls;
+                }
+
+                if (chunkMetadata is not null)
+                {
+                    lastMetadata = chunkMetadata;
                 }
 
                 var hasText = !string.IsNullOrEmpty(update.Text);
                 var hasReasoning = !string.IsNullOrEmpty(reasoningDelta);
 
-                if (hasText || hasReasoning || isFinal || usage is not null)
+                if (hasText || hasReasoning || toolCalls is not null)
                 {
                     yield return VKResult.Success(new VKChatStreamingResponse
                     {
@@ -174,28 +241,32 @@ internal sealed class DefaultChatEngine(
                         Role = VKChatRole.Assistant,
                         ModelId = update.ModelId,
                         ReasoningDelta = reasoningDelta,
-                        IsFinal = isFinal,
-                        Usage = usage,
-                        Metadata = update.AdditionalProperties is not null
-                            ? new Dictionary<string, object?>(update.AdditionalProperties)
-                            : null
+                        IsFinal = false,
+                        Metadata = chunkMetadata
                     });
                 }
             }
 
-            if (!finalChunkEmitted)
+            yield return VKResult.Success(new VKChatStreamingResponse
             {
-                yield return VKResult.Success(new VKChatStreamingResponse
-                {
-                    Delta = string.Empty,
-                    Role = VKChatRole.Assistant,
-                    IsFinal = true
-                });
-            }
+                Delta = string.Empty,
+                Role = VKChatRole.Assistant,
+                ModelId = lastModelId,
+                IsFinal = true,
+                Usage = pendingUsage,
+                Metadata = lastMetadata
+            });
         }
         finally
         {
-            await enumerator.DisposeAsync().ConfigureAwait(false);
+            try
+            {
+                await enumerator.DisposeAsync().ConfigureAwait(false);
+            }
+            catch
+            {
+                // Suppress disposal exceptions after terminal yield or abort.
+            }
         }
     }
 
@@ -209,16 +280,35 @@ internal sealed class DefaultChatEngine(
         try
         {
             var chatMessages = ChatMessageMapper.Map(messages);
+            if (chatMessages.Count == 0)
+            {
+                return VKResult.Failure<VKChatStructuredResponse<T>>(VKAIErrors.InvalidRequest("Messages must not be empty."));
+            }
+
             var options = BuildChatOptions(args) ?? new ChatOptions();
 
             if (options.ResponseFormat is null)
             {
-                var schema = AIJsonUtilities.CreateJsonSchema(typeof(T));
-                options.ResponseFormat = ChatResponseFormat.ForJsonSchema(schema, schemaName: typeof(T).Name);
+                var rawSchema = AIJsonUtilities.CreateJsonSchema(typeof(T)).GetRawText();
+                var effectiveProvider = ChatOptionsTranslator.ResolveEffectiveProvider(
+                    args?.Provider ?? _chatOptions?.Provider,
+                    args?.ModelId ?? _chatOptions?.ModelId,
+                    _extensionsOptions);
+                var translatedSchema = _schemaCache is not null
+                    ? _schemaCache.GetOrTranslate(rawSchema, effectiveProvider, _providerAdapters)
+                    : ResponseSchemaCache.TranslateUncached(rawSchema, effectiveProvider, _providerAdapters);
+                options.ResponseFormat = ChatResponseFormat.ForJsonSchema(translatedSchema, schemaName: typeof(T).Name);
+
+                options.AdditionalProperties ??= new AdditionalPropertiesDictionary();
+                options.AdditionalProperties[ChatOptionsTranslator.RawResponseSchemaProperty] = rawSchema;
+                if (effectiveProvider.HasValue)
+                {
+                    options.AdditionalProperties[ChatOptionsTranslator.ResponseSchemaProviderProperty] = effectiveProvider.Value;
+                }
             }
 
 
-            var client = ResolveChatClient(args?.Provider);
+            var client = ResolveChatClient(args?.Provider ?? _chatOptions?.Provider, args?.RoutingProfile);
             var response = await client.GetResponseAsync(chatMessages, options, cancellationToken).ConfigureAwait(false);
             var text = response.Text;
 
@@ -269,16 +359,19 @@ internal sealed class DefaultChatEngine(
         }
         catch (Exception ex)
         {
-            return AIMEAIErrorMapper.MapToResult<VKChatStructuredResponse<T>>(ex, _serviceProvider.GetServices<IVKMEAIProviderAdapter>());
+            return AIMEAIErrorMapper.MapToResult<VKChatStructuredResponse<T>>(ex, _timeProvider, _providerAdapters);
         }
     }
 
     private ChatOptions? BuildChatOptions(VKChatArgs? args)
         => ChatOptionsTranslator.Translate(
             args,
-            _chatOptions?.Value,
-            _extensionsOptions?.Value,
+            _chatOptions,
+            _extensionsOptions,
             _registeredTools,
             _toolFilters,
-            _serviceProvider.GetServices<IVKMEAIProviderAdapter>());
+            _providerAdapters,
+            _schemaCache,
+            approvalHandler: _approvalHandler,
+            maxResultLength: _atomicToolsOptions?.MaxResultLength);
 }

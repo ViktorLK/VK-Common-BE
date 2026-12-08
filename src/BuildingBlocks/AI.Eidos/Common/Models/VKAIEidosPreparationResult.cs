@@ -7,7 +7,7 @@ namespace VK.Blocks.AI.Eidos;
 public sealed record VKAIEidosPreparationResult
 {
     public required VKAIEidosResponseContract Contract { get; init; }
-    public required VKAIEidosNegotiationResult Negotiation { get; init; }
+    public required VKNegotiationResult Negotiation { get; init; }
     public required VKChatArgs ProjectedChatArgs { get; init; }
     public string? HeaderInstruction { get; init; }
     public string? TailInstruction { get; init; }

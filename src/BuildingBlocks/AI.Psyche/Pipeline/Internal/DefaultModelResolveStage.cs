@@ -44,11 +44,12 @@ internal sealed class DefaultModelResolveStage : IVKPsychePipelineStage
         var chatArgs = context.Args<VKChatArgs>();
         var configuredProvider = chatArgs?.Provider ?? chatOptions?.Provider;
         var modelId = chatArgs?.ModelId ?? chatOptions?.ModelId;
+        bool hasRoutingProfile = !string.IsNullOrWhiteSpace(chatArgs?.RoutingProfile);
 
-        // 3. Fail-fast if provider is unconfigured
+        // 3. Fail-fast if provider is unconfigured (unless WeaveOnly or delegated to Synapse RoutingProfile)
         if (!configuredProvider.HasValue)
         {
-            if (context.IsWeaveOnly)
+            if (context.IsWeaveOnly || hasRoutingProfile)
             {
                 _logger.ModelResolveSkipped();
                 ResolveTokenBudget(context, null);
@@ -58,10 +59,10 @@ internal sealed class DefaultModelResolveStage : IVKPsychePipelineStage
             return Task.FromResult(VKResult.Failure(VKPipelineErrors.ProviderNotConfigured)); // [CS.01]
         }
 
-        // 4. Fail-fast if model is unconfigured
+        // 4. Fail-fast if model is unconfigured (unless WeaveOnly or delegated to Synapse RoutingProfile)
         if (string.IsNullOrWhiteSpace(modelId))
         {
-            if (context.IsWeaveOnly)
+            if (context.IsWeaveOnly || hasRoutingProfile)
             {
                 _logger.ModelResolveSkipped();
                 ResolveTokenBudget(context, null);
@@ -78,7 +79,7 @@ internal sealed class DefaultModelResolveStage : IVKPsychePipelineStage
         _logger.ModelResolved(modelId, metadata.Provider.ToString(), metadata.ContextWindowSize);
 
         // 6. Upfront resolution of global TokenBudget contract (Single Source of Truth)
-        ResolveTokenBudget(context, metadata.ContextWindowSize);
+        ResolveTokenBudget(context, metadata.ContextWindowSize > 0 ? metadata.ContextWindowSize : null);
 
         return Task.FromResult(VKResult.Success()); // [CS.01]
     }
@@ -93,7 +94,8 @@ internal sealed class DefaultModelResolveStage : IVKPsychePipelineStage
             ?? weavingOptions?.MaxContextBudget
             ?? psycheOptions?.MaxContextBudget;
 
-        var totalLimit = configuredTotal ?? modelContextWindowSize;
+        int? catalogLimit = modelContextWindowSize is > 0 ? modelContextWindowSize : null;
+        var totalLimit = configuredTotal ?? catalogLimit;
 
         var reservedResponse = weavingArgs?.ResponseReservedTokens
             ?? weavingOptions?.ResponseReservedTokens

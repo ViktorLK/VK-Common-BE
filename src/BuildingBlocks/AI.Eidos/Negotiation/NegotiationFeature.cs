@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using VK.Blocks.AI.Eidos.Negotiation.Internal;
@@ -13,13 +15,14 @@ internal sealed partial class NegotiationFeature
         services.TryAddSingleton<IVKContractNegotiator, DefaultContractNegotiator>();
         services.TryAddSingleton<IVKProviderCapabilityDetector, DefaultProviderCapabilityDetector>();
         services.TryAddSingleton<IVKContractProjector, DefaultContractProjector>();
+        services.TryAddKeyedSingleton<IVKExpressionModeProjector, StructuredOutputProjector>(VKAIEidosExpressionMode.StructuredOutput);
     }
 
-    static partial void ValidateFeatureCustom(VKNegotiationOptions options, System.Collections.Generic.List<string> failures)
+    static partial void ValidateFeatureCustom(VKNegotiationOptions options, List<string> failures)
     {
-        if (options.ComplexSchemaPropertyThreshold < 1)
+        if (!Enum.IsDefined(options.DefaultPreferredMode))
         {
-            failures.Add("ComplexSchemaPropertyThreshold must be at least 1.");
+            failures.Add("DefaultPreferredMode must be a defined VKAIEidosExpressionMode value.");
         }
 
         if (options.MaxCacheEntries < 1)

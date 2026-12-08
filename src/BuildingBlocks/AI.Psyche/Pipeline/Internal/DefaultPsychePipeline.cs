@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -72,5 +74,50 @@ internal sealed class DefaultPsychePipeline : IVKPsychePipeline
         _logger.PipelineCompleted(traceId, elapsedMs);
 
         return result;
+    }
+
+    public async IAsyncEnumerable<VKResult<VKPsycheStreamingChunk>> ExecuteStreamingAsync(
+        VKPsycheRequest request,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        VKGuard.NotNull(request);
+
+        var startTimestamp = _timeProvider.GetTimestamp();
+        var traceId = request.CorrelationId ?? _guidGenerator.Create().ToString();
+        var now = _timeProvider.GetUtcNow();
+
+        _logger.PipelineStarted(
+            request.PersonaId,
+            request.SessionId,
+            traceId);
+
+        var context = new VKPsycheContext
+        {
+            Request = request,
+            CorrelationId = traceId,
+            CreatedAt = request.CreatedAt ?? now,
+            Services = _services
+        };
+
+        bool failed = false;
+        await foreach (var chunk in _executor.ExecuteStreamingAsync(context, cancellationToken).WithCancellation(cancellationToken).ConfigureAwait(false))
+        {
+            if (chunk.IsFailure)
+            {
+                failed = true;
+                _logger.PipelineFailed(
+                    traceId,
+                    chunk.FirstError.Code,
+                    chunk.FirstError.Description);
+            }
+
+            yield return chunk;
+        }
+
+        if (!failed)
+        {
+            var elapsedMs = _timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
+            _logger.PipelineCompleted(traceId, elapsedMs);
+        }
     }
 }

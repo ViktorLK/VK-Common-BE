@@ -174,13 +174,24 @@ internal sealed class DefaultTapestryWeavingTask : IVKWeavingPipelineTask
         // =====================================================================
         // Phase 4: Final Context Budget Gate (Fail-Safe Verification)
         // =====================================================================
-        var modelMetadata = context.State<VKAIModelMetadata>();
-        var configuredBudget = context.Args<VKWeavingArgs>()?.MaxContextBudget ?? _options.MaxContextBudget;
-        var totalLimit = configuredBudget ?? modelMetadata?.ContextWindowSize;
+        int? totalLimit;
+        int reservedResponse;
+        if (context.TokenBudget is { } resolvedBudget)
+        {
+            totalLimit = resolvedBudget.TotalLimit is > 0 ? resolvedBudget.TotalLimit : null;
+            reservedResponse = resolvedBudget.ReservedResponseTokens;
+        }
+        else
+        {
+            var modelMetadata = context.State<VKAIModelMetadata>();
+            var configuredBudget = context.Args<VKWeavingArgs>()?.MaxContextBudget ?? _options.MaxContextBudget;
+            int? catalogLimit = modelMetadata?.ContextWindowSize is > 0 ? modelMetadata.ContextWindowSize : null;
+            totalLimit = configuredBudget ?? catalogLimit;
+            reservedResponse = context.Args<VKWeavingArgs>()?.ResponseReservedTokens ?? _options.ResponseReservedTokens;
+        }
 
         if (totalLimit.HasValue)
         {
-            var reservedResponse = context.Args<VKWeavingArgs>()?.ResponseReservedTokens ?? _options.ResponseReservedTokens;
             int availablePromptBudget = Math.Max(0, totalLimit.Value - reservedResponse);
 
             if (estimatedTokens > availablePromptBudget)

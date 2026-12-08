@@ -2,7 +2,7 @@ namespace VK.Blocks.AI.Eidos;
 
 /// <summary>
 /// Request-scoped arguments for configuring Eidos response contract governance per execution turn.
-/// Complies with AP.01 (sealed record) and AP.05 (Request-Scoped Args Pattern).
+/// Complies with AP.01 (sealed record).
 /// </summary>
 public sealed record VKAIEidosRequestArgs
 {

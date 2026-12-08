@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace VK.Blocks.AI.MEAI;
 
@@ -28,10 +29,23 @@ public sealed record VKAIMEAITransportResilienceOptions
     public TimeSpan AttemptTimeout { get; init; } = TimeSpan.FromSeconds(8);
 
     /// <summary>
+    /// Gets optional per-provider per-attempt timeout overrides. When present for a provider,
+    /// overrides <see cref="AttemptTimeout"/> as the single timeout source of truth.
+    /// </summary>
+    public Dictionary<VKAIProviderType, TimeSpan> ProviderAttemptTimeouts { get; init; } = new();
+
+    /// <summary>
     /// Gets the initial delay before the first transport retry.
     /// Defaults to 500 milliseconds.
     /// </summary>
     public TimeSpan InitialRetryDelay { get; init; } = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>
+    /// Gets the maximum delay permitted for a single transport retry (including server <c>Retry-After</c> hints).
+    /// Responses requesting a longer delay bypass transport sleep and fail over immediately.
+    /// Defaults to 2 seconds.
+    /// </summary>
+    public TimeSpan MaxRetryDelay { get; init; } = TimeSpan.FromSeconds(2);
 
     /// <summary>
     /// Gets the exponential backoff multiplier between transport retries.

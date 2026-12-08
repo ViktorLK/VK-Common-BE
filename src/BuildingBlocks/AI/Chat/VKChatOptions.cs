@@ -29,12 +29,6 @@ public sealed partial record VKChatOptions : IVKToggleableBlockOptions, IVKAIPro
     /// <inheritdoc />
     public string? ModelId { get; init; }
 
-    /// <inheritdoc />
-    public VKSensitiveString? ApiKey { get; init; }
-
-    /// <inheritdoc />
-    public string? Endpoint { get; init; }
-
     // --- 2. Sampling Defaults (7 Essentials - 100% matches VKGenerationOptions) ---
 
     /// <summary>
@@ -72,14 +66,7 @@ public sealed partial record VKChatOptions : IVKToggleableBlockOptions, IVKAIPro
     /// </summary>
     public IReadOnlyList<string>? StopSequences { get; init; } = [];
 
-    // --- 3. Stream Control ---
-
-    /// <summary>
-    /// Gets or sets a value indicating whether streaming is enabled.
-    /// </summary>
-    public bool? StreamingEnabled { get; init; } = true;
-
-    // --- 4. Tool & Function Calling ---
+    // --- 3. Tool & Function Calling ---
 
     /// <summary>
     /// Gets or sets the atomic tools available for the model during chat operations.

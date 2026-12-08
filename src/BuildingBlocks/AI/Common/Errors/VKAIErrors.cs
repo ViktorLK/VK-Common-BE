@@ -225,7 +225,7 @@ public static class VKAIErrors
     /// <summary>
     /// Error returned when structured output is explicitly requested without a registered structured output provider.
     /// </summary>
-    public static readonly VKError StructuredOutputNotConfigured = VKError.Failure("AI.StructuredOutput.NotConfigured", "Structured output was requested, but no structured output provider is registered.");
+    public static readonly VKError StructuredOutputNotConfigured = VKError.Failure("AI.StructuredOutput.NotConfigured", "Structured output was requested, but no structured output provider is registered. Register AddVKAIEidosBlock() or a custom IVKStructuredOutputProcessor implementation.");
 
     /// <summary>
     /// Error returned when structured output processing is disabled by configuration.

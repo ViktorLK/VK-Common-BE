@@ -38,4 +38,9 @@ public record VKChatTurnResult
     /// Gets the stage-by-stage profiling metrics.
     /// </summary>
     public IReadOnlyDictionary<string, double> ProfilingMetrics { get; init; } = new Dictionary<string, double>();
+
+    /// <summary>
+    /// Gets the materialized structured output payload when a structured output contract was executed, if available.
+    /// </summary>
+    public object? StructuredData { get; init; }
 }

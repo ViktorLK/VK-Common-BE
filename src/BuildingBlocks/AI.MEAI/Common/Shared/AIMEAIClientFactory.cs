@@ -11,10 +11,11 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
+using VK.Blocks.AI.MEAI.Audio.Internal;
 using VK.Blocks.AI.MEAI.Chat.Internal;
 using VK.Blocks.AI.MEAI.Embeddings.Internal;
 using VK.Blocks.AI.MEAI.Governance.Internal;
+using VK.Blocks.AI.MEAI.ImageGeneration.Internal;
 using VK.Blocks.Core;
 
 namespace VK.Blocks.AI.MEAI.Common.Shared;
@@ -56,7 +57,7 @@ internal static class AIMEAIClientFactory
         // 1. OpenTelemetry & Audit
         if (chainSettings.EnableOpenTelemetry)
         {
-            builder.UseOpenTelemetry(sourceName: VKAIMEAIDiagnosticsConstants.ServiceName, configure: t =>
+            builder.UseOpenTelemetry(sourceName: VKAIMEAIBlock.Instance.ActivitySourceName, configure: t =>
             {
                 t.EnableSensitiveData = false;
             });
@@ -80,11 +81,7 @@ internal static class AIMEAIClientFactory
         // 3. Function invocation (single ownership gate per MEA-01 / MEA-03)
         if (chainSettings.EnableFunctionInvocation)
         {
-            builder.Use(inner =>
-            {
-                var invoking = new ChatClientBuilder(inner).UseFunctionInvocation().Build();
-                return new FunctionInvocationGateChatClient(inner, invoking);
-            });
+            builder.Use(inner => new FunctionInvocationGateChatClient(inner));
         }
 
         // 4. OutboundGuard & RequestCap (Prompt injection, Privacy, Token governance)
@@ -103,17 +100,14 @@ internal static class AIMEAIClientFactory
 
         if (chainSettings.EnableTokenGovernance)
         {
-            var tokenCounter = serviceProvider.GetService<IVKTokenCounter>();
-            if (tokenCounter is not null)
-            {
-                var logger = serviceProvider.GetRequiredService<ILoggerFactory>().CreateLogger(VKAIMEAIDiagnosticsConstants.ServiceName);
-                // [MEA-04] Hard request cap only; context pruning belongs to AI.Psyche and AI.AgentFramework.
-                builder.Use(inner => new TokenGovernanceChatClient(
-                    inner,
-                    tokenCounter,
-                    chainSettings.MaxContextTokens,
-                    logger));
-            }
+            var tokenCounter = serviceProvider.GetRequiredService<IVKTokenCounter>();
+            var logger = serviceProvider.GetRequiredService<ILoggerFactory>().CreateLogger(VKAIMEAIDiagnosticsConstants.ServiceName);
+            // [MEA-04] Hard request cap only; context pruning belongs to AI.Psyche and AI.AgentFramework.
+            builder.Use(inner => new TokenGovernanceChatClient(
+                inner,
+                tokenCounter,
+                chainSettings.MaxContextTokens,
+                logger));
         }
 
         // 5. Routing / Failover (optional: wired when Synapse routing or invocation observation is registered)
@@ -121,44 +115,58 @@ internal static class AIMEAIClientFactory
         // AIFailoverChatClient must still be wired so OnRoutingUpdateAsync reports ScopeKey and CorrelationTags.
         var routingPolicy = serviceProvider.GetService<IVKAIRoutingPolicy>();
         var invocationObserver = serviceProvider.GetService<IVKAIInvocationObserver>();
-        var guidGenerator = serviceProvider.GetService<IVKGuidGenerator>();
         var routingTimeProvider = serviceProvider.GetService<TimeProvider>();
-        var hasRoutingOrObserver =
-            (routingPolicy is not null && invocationObserver is not null) ||
+        var requiresGovernance =
             (routingPolicy is not null && !routingPolicy.IsNoOp) ||
             (invocationObserver is not null && !invocationObserver.IsNoOp);
+        var hasRoutingOrObserver =
+            requiresGovernance ||
+            (routingPolicy is not null && invocationObserver is not null);
 
-        if (hasRoutingOrObserver && guidGenerator is not null)
+        if (hasRoutingOrObserver)
         {
-            var effectiveRoutingPolicy = routingPolicy ?? NoOpGatewayRoutingPolicy.Instance;
-            var effectiveObserver = invocationObserver ?? NoOpGatewayInvocationObserver.Instance;
-            var meaiOptions = serviceProvider.GetService<IOptions<VKAIMEAIOptions>>()?.Value;
-            var maxTotalAttempts = Math.Max(1, meaiOptions?.TransportResilience.MaxTotalAttempts ?? 4);
-            var candidateClients = new ConcurrentDictionary<string, IChatClient>(StringComparer.OrdinalIgnoreCase);
-            var transientClients = new ConcurrentQueue<IChatClient>();
-            var providerAdapters = serviceProvider.GetServices<IVKMEAIProviderAdapter>().ToArray();
+            // [CS.07] Fail fast when active routing or invocation observation is wired without IVKGuidGenerator.
+            var guidGenerator = requiresGovernance
+                ? serviceProvider.GetRequiredService<IVKGuidGenerator>()
+                : serviceProvider.GetService<IVKGuidGenerator>();
 
-            builder.Use(inner => new AIFailoverChatClient(
-                inner,
-                effectiveRoutingPolicy,
-                effectiveObserver,
-                guidGenerator,
-                routingTimeProvider,
-                candidateClientResolver: null,
-                maxTotalAttempts,
-                onDispose: () => DisposeCandidateClients(candidateClients, transientClients, inner),
-                providerAdapters: providerAdapters,
-                asyncCandidateClientResolver: (candidate, scopeKey, ct) => ResolveCandidateChatClientAsync(
-                    candidate,
-                    scopeKey,
+            if (guidGenerator is not null)
+            {
+                var effectiveRoutingPolicy = routingPolicy ?? NoOpGatewayRoutingPolicy.Instance;
+                var effectiveObserver = invocationObserver ?? NoOpGatewayInvocationObserver.Instance;
+                var meaiOptions = serviceProvider.GetService<VKAIMEAIOptions>();
+                var maxTotalAttempts = Math.Max(1, meaiOptions?.TransportResilience.MaxTotalAttempts ?? 4);
+                var candidateClients = new BoundedLruCache<string, RefCountedClient>(
+                    MaxCachedCandidateClients,
+                    StringComparer.OrdinalIgnoreCase,
+                    onEvict: static entry => entry.Release());
+                var providerAdapters = serviceProvider.GetServices<IVKMEAIProviderAdapter>().ToArray();
+                var schemaCache = serviceProvider.GetService<ResponseSchemaCache>();
+                var failoverLogger = serviceProvider.GetService<ILoggerFactory>()?.CreateLogger(VKAIMEAIBlock.Instance.ActivitySourceName);
+
+                builder.Use(inner => new AIFailoverChatClient(
                     inner,
-                    providerSettings,
-                    meaiOptions,
-                    candidateClients,
-                    transientClients,
-                    httpFactory,
-                    serviceProvider,
-                    ct)));
+                    effectiveRoutingPolicy,
+                    effectiveObserver,
+                    guidGenerator,
+                    routingTimeProvider,
+                    candidateClientResolver: null,
+                    maxTotalAttempts,
+                    onDispose: () => DisposeCandidateClients(candidateClients),
+                    providerAdapters: providerAdapters,
+                    asyncCandidateClientResolver: (candidate, scopeKey, ct) => ResolveCandidateChatClientAsync(
+                        candidate,
+                        scopeKey,
+                        inner,
+                        providerSettings,
+                        meaiOptions,
+                        candidateClients,
+                        httpFactory,
+                        serviceProvider,
+                        ct),
+                    schemaCache: schemaCache,
+                    logger: failoverLogger));
+            }
         }
 
         return builder.Build();
@@ -181,18 +189,16 @@ internal static class AIMEAIClientFactory
         var adapter = ResolveAdapter(serviceProvider, providerSettings.Provider);
         var baseGenerator = adapter.CreateEmbeddingGenerator(providerSettings, httpClient);
 
-        // Wrap with pipeline middlewares adhering to deterministic order (ARCH-05, ADR-021)
+        // Wrap with pipeline middlewares adhering to deterministic order (ARCH-05, MEA-03)
+        // Outer-to-inner order: OTel/Audit -> OutboundGuard -> Transport
         var builder = baseGenerator.AsBuilder();
-
-        if (chainSettings.EnablePrivacy)
-        {
-            var privacyFilter = serviceProvider.GetRequiredService<IVKPrivacyFilter>();
-            builder.Use(inner => new PrivacyEmbeddingGenerator(inner, privacyFilter));
-        }
 
         if (chainSettings.EnableOpenTelemetry)
         {
-            builder.UseOpenTelemetry(sourceName: VKAIMEAIDiagnosticsConstants.ServiceName);
+            builder.UseOpenTelemetry(sourceName: VKAIMEAIBlock.Instance.ActivitySourceName, configure: t =>
+            {
+                t.EnableSensitiveData = false;
+            });
         }
 
         if (chainSettings.EnableAudit)
@@ -202,61 +208,153 @@ internal static class AIMEAIClientFactory
             builder.Use(inner => new AuditEmbeddingGenerator(inner, logger, timeProvider));
         }
 
+        if (chainSettings.EnablePrivacy)
+        {
+            var privacyFilter = serviceProvider.GetRequiredService<IVKPrivacyFilter>();
+            builder.Use(inner => new PrivacyEmbeddingGenerator(inner, privacyFilter));
+        }
+
         return builder.Build();
     }
 
+    [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
+        Justification = "The underlying ITextToSpeechClient lifecycle is managed by TextToSpeechClientBuilder and the dependency injection container.")]
     public static ITextToSpeechClient CreateTextToSpeechClient(
         VKAIMEAIProviderSettings options,
+        VKAIMEAIClientChainSettings chainSettings,
         IServiceProvider serviceProvider)
     {
         VKGuard.NotNull(options);
+        VKGuard.NotNull(chainSettings);
         VKGuard.NotNull(serviceProvider);
 
         var httpFactory = serviceProvider.GetRequiredService<IHttpClientFactory>();
         var httpClient = ResolveHttpClient(httpFactory, options.Provider);
         var adapter = ResolveAdapter(serviceProvider, options.Provider);
+        var baseClient = adapter.CreateTextToSpeechClient(options, httpClient);
 
-        return adapter.CreateTextToSpeechClient(options, httpClient);
-    }
+        var builder = baseClient.AsBuilder();
 
-    public static ISpeechToTextClient CreateSpeechToTextClient(
-        VKAIMEAIProviderSettings options,
-        IServiceProvider serviceProvider)
-    {
-        VKGuard.NotNull(options);
-        VKGuard.NotNull(serviceProvider);
+        if (chainSettings.EnableOpenTelemetry)
+        {
+            builder.UseOpenTelemetry(sourceName: VKAIMEAIBlock.Instance.ActivitySourceName, configure: t =>
+            {
+                t.EnableSensitiveData = false;
+            });
+        }
 
-        var httpFactory = serviceProvider.GetRequiredService<IHttpClientFactory>();
-        var httpClient = ResolveHttpClient(httpFactory, options.Provider);
-        var adapter = ResolveAdapter(serviceProvider, options.Provider);
+        if (chainSettings.EnableAudit)
+        {
+            var logger = serviceProvider.GetRequiredService<ILoggerFactory>().CreateLogger(VKAIMEAIDiagnosticsConstants.ServiceName);
+            var timeProvider = serviceProvider.GetRequiredService<TimeProvider>();
+            builder.Use(inner => new AuditTextToSpeechClient(inner, logger, timeProvider));
+        }
 
-        return adapter.CreateSpeechToTextClient(options, httpClient);
-    }
+        if (chainSettings.EnablePrivacy)
+        {
+            var privacyFilter = serviceProvider.GetRequiredService<IVKPrivacyFilter>();
+            builder.Use(inner => new PrivacyTextToSpeechClient(inner, privacyFilter));
+        }
 
-    public static IImageGenerator CreateImageGenerator(
-        VKAIMEAIProviderSettings options,
-        IServiceProvider serviceProvider)
-    {
-        VKGuard.NotNull(options);
-        VKGuard.NotNull(serviceProvider);
-
-        var httpFactory = serviceProvider.GetRequiredService<IHttpClientFactory>();
-        var httpClient = ResolveHttpClient(httpFactory, options.Provider);
-        var adapter = ResolveAdapter(serviceProvider, options.Provider);
-
-        return adapter.CreateImageGenerator(options, httpClient);
+        return builder.Build();
     }
 
     [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
-        Justification = "Resolved candidate IChatClient instances are tracked and disposed with the AIFailoverChatClient pipeline.")]
-    private static async ValueTask<IChatClient?> ResolveCandidateChatClientAsync(
+        Justification = "The underlying ISpeechToTextClient lifecycle is managed by SpeechToTextClientBuilder and the dependency injection container.")]
+    public static ISpeechToTextClient CreateSpeechToTextClient(
+        VKAIMEAIProviderSettings options,
+        VKAIMEAIClientChainSettings chainSettings,
+        IServiceProvider serviceProvider)
+    {
+        VKGuard.NotNull(options);
+        VKGuard.NotNull(chainSettings);
+        VKGuard.NotNull(serviceProvider);
+
+        var httpFactory = serviceProvider.GetRequiredService<IHttpClientFactory>();
+        var httpClient = ResolveHttpClient(httpFactory, options.Provider);
+        var adapter = ResolveAdapter(serviceProvider, options.Provider);
+        var baseClient = adapter.CreateSpeechToTextClient(options, httpClient);
+
+        var builder = baseClient.AsBuilder();
+
+        if (chainSettings.EnableOpenTelemetry)
+        {
+            builder.UseOpenTelemetry(sourceName: VKAIMEAIBlock.Instance.ActivitySourceName, configure: t =>
+            {
+                t.EnableSensitiveData = false;
+            });
+        }
+
+        if (chainSettings.EnableAudit)
+        {
+            var logger = serviceProvider.GetRequiredService<ILoggerFactory>().CreateLogger(VKAIMEAIDiagnosticsConstants.ServiceName);
+            var timeProvider = serviceProvider.GetRequiredService<TimeProvider>();
+            builder.Use(inner => new AuditSpeechToTextClient(inner, logger, timeProvider));
+        }
+
+        return builder.Build();
+    }
+
+    [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
+        Justification = "The underlying IImageGenerator lifecycle is managed by ImageGeneratorBuilder and the dependency injection container.")]
+    public static IImageGenerator CreateImageGenerator(
+        VKAIMEAIProviderSettings options,
+        VKAIMEAIClientChainSettings chainSettings,
+        IServiceProvider serviceProvider)
+    {
+        VKGuard.NotNull(options);
+        VKGuard.NotNull(chainSettings);
+        VKGuard.NotNull(serviceProvider);
+
+        var httpFactory = serviceProvider.GetRequiredService<IHttpClientFactory>();
+        var httpClient = ResolveHttpClient(httpFactory, options.Provider);
+        var adapter = ResolveAdapter(serviceProvider, options.Provider);
+        var baseGenerator = adapter.CreateImageGenerator(options, httpClient);
+
+        var builder = baseGenerator.AsBuilder();
+
+        if (chainSettings.EnableOpenTelemetry)
+        {
+            builder.UseOpenTelemetry(sourceName: VKAIMEAIBlock.Instance.ActivitySourceName, configure: t =>
+            {
+                t.EnableSensitiveData = false;
+            });
+        }
+
+        if (chainSettings.EnableAudit)
+        {
+            var logger = serviceProvider.GetRequiredService<ILoggerFactory>().CreateLogger(VKAIMEAIDiagnosticsConstants.ServiceName);
+            var timeProvider = serviceProvider.GetRequiredService<TimeProvider>();
+            builder.Use(inner => new AuditImageGenerator(inner, logger, timeProvider));
+        }
+
+        if (chainSettings.EnableInjectionGuard)
+        {
+            var injectionDetector = serviceProvider.GetRequiredService<IVKInjectionDetector>();
+            var logger = serviceProvider.GetRequiredService<ILoggerFactory>().CreateLogger(VKAIMEAIDiagnosticsConstants.ServiceName);
+            builder.Use(inner => new PromptInjectionImageGenerator(inner, injectionDetector, logger));
+        }
+
+        if (chainSettings.EnablePrivacy)
+        {
+            var privacyFilter = serviceProvider.GetRequiredService<IVKPrivacyFilter>();
+            builder.Use(inner => new PrivacyImageGenerator(inner, privacyFilter));
+        }
+
+        return builder.Build();
+    }
+
+    private const int MaxCachedCandidateClients = 256;
+
+    [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
+        Justification = "Static candidate clients are tracked in candidateClients; dynamic CredentialRef clients are owned and disposed per-attempt by AttemptScopedChatClient.")]
+    private static async ValueTask<(IChatClient Client, bool OwnsLifetime)?> ResolveCandidateChatClientAsync(
         VKAIRouteCandidate candidate,
         VKAIScopeKey? scopeKey,
         IChatClient innerClient,
         VKAIMEAIProviderSettings currentProviderSettings,
         VKAIMEAIOptions? meaiOptions,
-        ConcurrentDictionary<string, IChatClient> candidateClients,
-        ConcurrentQueue<IChatClient> transientClients,
+        BoundedLruCache<string, RefCountedClient> candidateClients,
         IHttpClientFactory httpFactory,
         IServiceProvider serviceProvider,
         CancellationToken cancellationToken)
@@ -279,7 +377,8 @@ internal static class AIMEAIClientFactory
         }
         else
         {
-            return innerClient;
+            throw new NotSupportedException(
+                $"Candidate connection '{candidate.ConnectionId}' (provider '{candidate.Provider}') is not configured in VKAIMEAIOptions.ProviderSettings.");
         }
 
         // [MEA-02] Resolve dynamic CredentialRef secrets on demand without caching plaintext in enumerable state.
@@ -309,7 +408,8 @@ internal static class AIMEAIClientFactory
         var candidateModel = !string.IsNullOrWhiteSpace(candidate.DeploymentName)
             ? candidate.DeploymentName
             : candidate.ModelId;
-        var hasCustomCandidateModel = string.IsNullOrWhiteSpace(targetSettings.ChatModelId) && !string.IsNullOrWhiteSpace(candidateModel);
+        var hasCustomCandidateModel = !string.IsNullOrWhiteSpace(candidateModel) &&
+                                      !string.Equals(candidateModel, targetSettings.ChatModelId, StringComparison.OrdinalIgnoreCase);
         var candidateEndpoint = candidate.Endpoint?.ToString();
         var effectiveSettings = targetSettings with
         {
@@ -320,7 +420,7 @@ internal static class AIMEAIClientFactory
 
         if (IsSameProviderSettings(effectiveSettings, currentProviderSettings))
         {
-            return innerClient;
+            return (innerClient, false);
         }
 
         if (hasCredentialRef)
@@ -328,8 +428,7 @@ internal static class AIMEAIClientFactory
             var dynamicHttpClient = ResolveHttpClient(httpFactory, effectiveSettings.Provider);
             var dynamicAdapter = ResolveAdapter(serviceProvider, effectiveSettings.Provider);
             var dynamicClient = dynamicAdapter.CreateChatClient(effectiveSettings, dynamicHttpClient);
-            transientClients.Enqueue(dynamicClient);
-            return dynamicClient;
+            return (dynamicClient, true);
         }
 
         var cacheKey = hasCustomCandidateModel ? $"{matchedKey}:{candidateModel}" : matchedKey;
@@ -338,12 +437,37 @@ internal static class AIMEAIClientFactory
             cacheKey = $"{cacheKey}:{candidateEndpoint}";
         }
 
-        return candidateClients.GetOrAdd(cacheKey, _ =>
+        if (candidateClients.TryGetValue(cacheKey, out var cachedEntry) &&
+            cachedEntry.TryAcquireLease(out var cachedLease))
         {
-            var candidateHttpClient = ResolveHttpClient(httpFactory, effectiveSettings.Provider);
-            var candidateAdapter = ResolveAdapter(serviceProvider, effectiveSettings.Provider);
-            return candidateAdapter.CreateChatClient(effectiveSettings, candidateHttpClient);
-        });
+            return (cachedLease!, true);
+        }
+
+        var candidateHttpClient = ResolveHttpClient(httpFactory, effectiveSettings.Provider);
+        var candidateAdapter = ResolveAdapter(serviceProvider, effectiveSettings.Provider);
+        var createdClient = candidateAdapter.CreateChatClient(effectiveSettings, candidateHttpClient);
+        var createdEntry = new RefCountedClient(createdClient);
+
+        if (candidateClients.TryAdd(cacheKey, createdEntry, out var winnerEntry))
+        {
+            if (createdEntry.TryAcquireLease(out var newLease))
+            {
+                return (newLease!, true);
+            }
+
+            return (createdClient, true);
+        }
+
+        // Another thread inserted the entry first; release our redundant entry and lease from the winner.
+        createdEntry.Release();
+        if (winnerEntry.TryAcquireLease(out var winnerLease))
+        {
+            return (winnerLease!, true);
+        }
+
+        // Rare concurrent eviction between TryAdd and TryAcquireLease: hand a single-attempt client directly.
+        var fallbackClient = candidateAdapter.CreateChatClient(effectiveSettings, candidateHttpClient);
+        return (fallbackClient, true);
     }
 
     private static bool TryResolveCandidateProviderSettings(
@@ -400,8 +524,7 @@ internal static class AIMEAIClientFactory
                string.Equals(left.ApiKey?.Reveal(), right.ApiKey?.Reveal(), StringComparison.Ordinal) &&
                string.Equals(left.OrganizationId, right.OrganizationId, StringComparison.Ordinal) &&
                string.Equals(left.ProjectId, right.ProjectId, StringComparison.Ordinal) &&
-               string.Equals(left.ChatModelId, right.ChatModelId, StringComparison.OrdinalIgnoreCase) &&
-               left.TimeoutSeconds == right.TimeoutSeconds;
+               string.Equals(left.ChatModelId, right.ChatModelId, StringComparison.OrdinalIgnoreCase);
     }
 
     private static HttpClient ResolveHttpClient(IHttpClientFactory httpFactory, VKAIProviderType provider)
@@ -424,26 +547,56 @@ internal static class AIMEAIClientFactory
             $"Provider '{provider}' is not registered. Register an IVKMEAIProviderAdapter (e.g. AddOpenAI(), AddAzureOpenAI(), AddGoogle(), AddOllama()) on the AI.MEAI builder.");
     }
 
-    private static void DisposeCandidateClients(
-        ConcurrentDictionary<string, IChatClient> candidateClients,
-        ConcurrentQueue<IChatClient> transientClients,
-        IChatClient fallbackClient)
+    private static void DisposeCandidateClients(BoundedLruCache<string, RefCountedClient> candidateClients)
     {
-        foreach (var (_, client) in candidateClients)
+        foreach (var entry in candidateClients.Drain())
         {
-            if (!ReferenceEquals(client, fallbackClient))
+            entry.Release();
+        }
+    }
+
+    private sealed class RefCountedClient(IChatClient innerClient)
+    {
+        private int _refCount = 1;
+
+        public bool TryAcquireLease(out IChatClient? leasedClient)
+        {
+            while (true)
             {
-                client.Dispose();
+                int current = Volatile.Read(ref _refCount);
+                if (current <= 0)
+                {
+                    leasedClient = null;
+                    return false;
+                }
+
+                if (Interlocked.CompareExchange(ref _refCount, current + 1, current) == current)
+                {
+                    leasedClient = new LeasedChatClient(this, innerClient);
+                    return true;
+                }
             }
         }
 
-        candidateClients.Clear();
-
-        while (transientClients.TryDequeue(out var transientClient))
+        public void Release()
         {
-            if (!ReferenceEquals(transientClient, fallbackClient))
+            if (Interlocked.Decrement(ref _refCount) == 0)
             {
-                transientClient.Dispose();
+                innerClient.Dispose();
+            }
+        }
+    }
+
+    private sealed class LeasedChatClient(RefCountedClient owner, IChatClient innerClient)
+        : DelegatingChatClient(innerClient)
+    {
+        private int _disposed;
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && Interlocked.Exchange(ref _disposed, 1) == 0)
+            {
+                owner.Release();
             }
         }
     }
@@ -452,13 +605,26 @@ internal static class AIMEAIClientFactory
     /// Enforces single tool-invocation ownership per call chain (MEA-01):
     /// when an upstream runtime (e.g. AgentFramework) sets <c>vk.autoInvokeTools = false</c>,
     /// this gate bypasses the inner MEAI <see cref="FunctionInvokingChatClient"/>.
+    /// Avoids mutating shared Singleton <see cref="FunctionInvokingChatClient"/> state across concurrent requests.
     /// </summary>
-    private sealed class FunctionInvocationGateChatClient(
-        IChatClient directInnerClient,
-        IChatClient functionInvokingClient) : DelegatingChatClient(functionInvokingClient)
+    private sealed class FunctionInvocationGateChatClient : DelegatingChatClient
     {
-        private readonly IChatClient _directInnerClient = VKGuard.NotNull(directInnerClient);
-        private readonly IChatClient _functionInvokingClient = VKGuard.NotNull(functionInvokingClient);
+        private const int MaxRoundClientCacheEntries = 64;
+
+        private readonly IChatClient _directInnerClient;
+        private readonly NonDisposingChatClient _nonDisposingInnerClient;
+        private readonly IChatClient _defaultFunctionInvokingClient;
+        private readonly ConcurrentDictionary<int, IChatClient> _roundClients = new();
+
+        public FunctionInvocationGateChatClient(IChatClient directInnerClient)
+            : base(VKGuard.NotNull(directInnerClient))
+        {
+            _directInnerClient = directInnerClient;
+            _nonDisposingInnerClient = new NonDisposingChatClient(directInnerClient);
+            _defaultFunctionInvokingClient = new ChatClientBuilder(_nonDisposingInnerClient)
+                .UseFunctionInvocation()
+                .Build();
+        }
 
         public override Task<ChatResponse> GetResponseAsync(
             IEnumerable<ChatMessage> messages,
@@ -490,24 +656,56 @@ internal static class AIMEAIClientFactory
 
                 if (options.AdditionalProperties.TryGetValue("vk.maxAutoToolRounds", out var maxRoundsObj) &&
                     maxRoundsObj is int maxRounds &&
-                    maxRounds > 0 &&
-                    _functionInvokingClient is FunctionInvokingChatClient fic)
+                    maxRounds > 0)
                 {
-                    fic.MaximumIterationsPerRequest = maxRounds;
+                    int clampedRounds = Math.Clamp(maxRounds, 1, MaxRoundClientCacheEntries);
+                    if (_roundClients.TryGetValue(clampedRounds, out var cachedClient))
+                    {
+                        return cachedClient;
+                    }
+
+                    var created = BuildFunctionInvokingClient(clampedRounds);
+                    if (_roundClients.TryAdd(clampedRounds, created))
+                    {
+                        return created;
+                    }
+
+                    created.Dispose();
+                    return _roundClients[clampedRounds];
                 }
             }
 
-            return _functionInvokingClient;
+            return _defaultFunctionInvokingClient;
         }
+
+        private IChatClient BuildFunctionInvokingClient(int maxRounds)
+            => new ChatClientBuilder(_nonDisposingInnerClient)
+                .UseFunctionInvocation(configure: fic => fic.MaximumIterationsPerRequest = maxRounds)
+                .Build();
 
         protected override void Dispose(bool disposing)
         {
             if (disposing)
             {
-                _functionInvokingClient.Dispose();
+                _defaultFunctionInvokingClient.Dispose();
+                foreach (var (_, client) in _roundClients)
+                {
+                    client.Dispose();
+                }
+
+                _roundClients.Clear();
+                _nonDisposingInnerClient.Dispose();
             }
 
             base.Dispose(disposing);
+        }
+
+        private sealed class NonDisposingChatClient(IChatClient innerClient) : DelegatingChatClient(innerClient)
+        {
+            protected override void Dispose(bool disposing)
+            {
+                // Intentionally leave the shared _directInnerClient open.
+            }
         }
     }
 

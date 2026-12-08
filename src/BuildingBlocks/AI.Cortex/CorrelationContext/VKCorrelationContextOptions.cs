@@ -6,6 +6,7 @@ namespace VK.Blocks.AI.Cortex;
 /// Options for Correlation Context slice.
 /// Follows BB.05.
 /// </summary>
+[VKOptions]
 public sealed partial record VKCorrelationContextOptions : IVKToggleableBlockOptions
 {
     /// <summary>

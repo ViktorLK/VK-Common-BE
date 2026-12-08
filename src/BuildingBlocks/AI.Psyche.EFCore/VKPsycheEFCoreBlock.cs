@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using VK.Blocks.AI.Psyche.EFCore.Echo.Internal;
 using VK.Blocks.Core;
 using VK.Blocks.Persistence.EFCore;
@@ -20,6 +21,6 @@ public sealed partial class VKAIPsycheEFCoreBlock
         var services = builder.Services;
 
         // Echo Sliding-Window Buffer
-        services.AddScoped<IVKEchoStore, EchoStore>();
+        services.Replace(ServiceDescriptor.Scoped<IVKEchoStore, EchoStore>());
     }
 }

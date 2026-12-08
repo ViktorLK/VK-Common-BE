@@ -19,13 +19,13 @@ public interface IVKOutputContractOrchestrator
     VKResult<VKMaterializationEnvelope<T>> Materialize<T>(
         string rawResponse,
         VKAIEidosResponseContract contract,
-        VKAIEidosNegotiationResult? negotiation = null,
+        VKNegotiationResult? negotiation = null,
         VKMaterializationToleranceMode? toleranceMode = null) where T : class;
 
     VKResult<VKMaterializationEnvelope<object>> Materialize(
         string rawResponse,
         Type targetType,
         VKAIEidosResponseContract contract,
-        VKAIEidosNegotiationResult? negotiation = null,
+        VKNegotiationResult? negotiation = null,
         VKMaterializationToleranceMode? toleranceMode = null);
 }
