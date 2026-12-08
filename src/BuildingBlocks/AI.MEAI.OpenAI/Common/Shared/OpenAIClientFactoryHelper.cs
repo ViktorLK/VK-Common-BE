@@ -3,10 +3,15 @@
 using System;
 using System.ClientModel;
 using System.ClientModel.Primitives;
+using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using Azure.AI.OpenAI;
 using Microsoft.Extensions.AI;
 using OpenAI;
@@ -19,6 +24,8 @@ namespace VK.Blocks.AI.MEAI.OpenAI.Common.Shared;
 /// </summary>
 internal static class OpenAIClientFactoryHelper
 {
+    [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
+        Justification = "Ownership of inner MEAI clients is transferred to the returned delegating wrapper.")]
     internal static IChatClient CreateChatClient(VKAIMEAIProviderSettings options, HttpClient httpClient)
     {
         VKGuard.NotNull(options);
@@ -30,9 +37,21 @@ internal static class OpenAIClientFactoryHelper
         var modelId = options.ResolveModelOrDeployment(rawModelId) ?? rawModelId;
 
         var client = CreateOpenAICompatibleClient(options, httpClient, "chat");
-        return client.GetChatClient(modelId).AsIChatClient();
+        var baseClient = client.GetChatClient(modelId).AsIChatClient();
+
+        if (options.Provider == VKAIProviderType.AzureOpenAI)
+        {
+            var routedClient = new AzureDeploymentRoutingChatClient(client, options, modelId, baseClient);
+            return new OpenAIStrictStructuredOutputChatClient(routedClient);
+        }
+
+        return options.Provider == VKAIProviderType.OpenAI
+            ? new OpenAIStrictStructuredOutputChatClient(baseClient)
+            : new OpenAICompatibleStructuredOutputChatClient(baseClient);
     }
 
+    [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
+        Justification = "Ownership of inner embedding generator is transferred to AzureDeploymentRoutingEmbeddingGenerator.")]
     internal static IEmbeddingGenerator<string, Embedding<float>> CreateEmbeddingGenerator(
         VKAIMEAIProviderSettings options,
         HttpClient httpClient)
@@ -46,9 +65,15 @@ internal static class OpenAIClientFactoryHelper
         var modelId = options.ResolveModelOrDeployment(rawModelId) ?? rawModelId;
 
         var client = CreateOpenAICompatibleClient(options, httpClient, "embeddings");
-        return client.GetEmbeddingClient(modelId).AsIEmbeddingGenerator();
+        var baseGenerator = client.GetEmbeddingClient(modelId).AsIEmbeddingGenerator();
+
+        return options.Provider == VKAIProviderType.AzureOpenAI
+            ? new AzureDeploymentRoutingEmbeddingGenerator(client, options, modelId, baseGenerator)
+            : baseGenerator;
     }
 
+    [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
+        Justification = "Ownership of inner TTS client is transferred to OpenAIModelRoutingTextToSpeechClient.")]
     internal static ITextToSpeechClient CreateTextToSpeechClient(VKAIMEAIProviderSettings options, HttpClient httpClient)
     {
         VKGuard.NotNull(options);
@@ -57,9 +82,12 @@ internal static class OpenAIClientFactoryHelper
         var rawModelId = options.SpeechModelId ?? options.ChatModelId ?? "tts-1";
         var modelId = options.ResolveModelOrDeployment(rawModelId) ?? rawModelId;
         var client = CreateOpenAICompatibleClient(options, httpClient, "text-to-speech");
-        return client.GetAudioClient(modelId).AsITextToSpeechClient();
+        var baseClient = client.GetAudioClient(modelId).AsITextToSpeechClient();
+        return new OpenAIModelRoutingTextToSpeechClient(client, options, modelId, baseClient);
     }
 
+    [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
+        Justification = "Ownership of inner STT client is transferred to OpenAIModelRoutingSpeechToTextClient.")]
     internal static ISpeechToTextClient CreateSpeechToTextClient(VKAIMEAIProviderSettings options, HttpClient httpClient)
     {
         VKGuard.NotNull(options);
@@ -68,9 +96,12 @@ internal static class OpenAIClientFactoryHelper
         var rawModelId = options.TranscriptionModelId ?? options.ChatModelId ?? "whisper-1";
         var modelId = options.ResolveModelOrDeployment(rawModelId) ?? rawModelId;
         var client = CreateOpenAICompatibleClient(options, httpClient, "speech-to-text");
-        return client.GetAudioClient(modelId).AsISpeechToTextClient();
+        var baseClient = client.GetAudioClient(modelId).AsISpeechToTextClient();
+        return new OpenAIModelRoutingSpeechToTextClient(client, options, modelId, baseClient);
     }
 
+    [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
+        Justification = "Ownership of inner image generator is transferred to OpenAIModelRoutingImageGenerator.")]
     internal static IImageGenerator CreateImageGenerator(VKAIMEAIProviderSettings options, HttpClient httpClient)
     {
         VKGuard.NotNull(options);
@@ -79,7 +110,8 @@ internal static class OpenAIClientFactoryHelper
         var rawModelId = options.ImageModelId ?? options.ChatModelId ?? "dall-e-3";
         var modelId = options.ResolveModelOrDeployment(rawModelId) ?? rawModelId;
         var client = CreateOpenAICompatibleClient(options, httpClient, "image generation");
-        return client.GetImageClient(modelId).AsIImageGenerator();
+        var baseGenerator = client.GetImageClient(modelId).AsIImageGenerator();
+        return new OpenAIModelRoutingImageGenerator(client, options, modelId, baseGenerator);
     }
 
     internal static int? TryExtractHttpStatusCode(Exception exception)
@@ -110,12 +142,18 @@ internal static class OpenAIClientFactoryHelper
             (int)HttpStatusCode.TooManyRequests => VKAIErrors.RateLimited(ExtractRetryAfter(clientEx.GetRawResponse()?.Headers, timeProvider)),
             (int)HttpStatusCode.RequestTimeout => VKAIErrors.Timeout,
             (int)HttpStatusCode.NotFound => VKAIErrors.InvalidModel,
-            (int)HttpStatusCode.BadRequest when clientEx.Message.Contains("context_length_exceeded", StringComparison.OrdinalIgnoreCase) => VKAIErrors.ContextWindowExceeded,
+            (int)HttpStatusCode.BadRequest when IsContextWindowExceeded(clientEx.Message) => VKAIErrors.ContextWindowExceeded,
             (int)HttpStatusCode.BadRequest => VKAIErrors.InvalidRequest(clientEx.Message),
+            (int)HttpStatusCode.GatewayTimeout => VKAIErrors.OutcomeUnknown,
             >= (int)HttpStatusCode.InternalServerError => VKAIErrors.ServiceUnavailable,
             _ => VKAIErrors.ProviderError
         };
     }
+
+    private static bool IsContextWindowExceeded(string? message)
+        => !string.IsNullOrWhiteSpace(message) &&
+           (message.Contains("context_length_exceeded", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("maximum context length", StringComparison.OrdinalIgnoreCase));
 
     private static OpenAIClient CreateOpenAICompatibleClient(
         VKAIMEAIProviderSettings options,
@@ -133,11 +171,6 @@ internal static class OpenAIClientFactoryHelper
                 Transport = new HttpClientPipelineTransport(httpClient)
             };
 
-            if (options.TimeoutSeconds > 0)
-            {
-                azureOptions.NetworkTimeout = TimeSpan.FromSeconds(options.TimeoutSeconds);
-            }
-
             return new AzureOpenAIClient(new Uri(endpoint), new ApiKeyCredential(apiKey), azureOptions);
         }
 
@@ -147,14 +180,9 @@ internal static class OpenAIClientFactoryHelper
             Transport = new HttpClientPipelineTransport(httpClient)
         };
 
-        if (options.Endpoint is not null)
+        if (!string.IsNullOrWhiteSpace(options.Endpoint))
         {
             openAIOptions.Endpoint = new Uri(options.Endpoint);
-        }
-
-        if (options.TimeoutSeconds > 0)
-        {
-            openAIOptions.NetworkTimeout = TimeSpan.FromSeconds(options.TimeoutSeconds);
         }
 
         if (!string.IsNullOrEmpty(options.OrganizationId))
@@ -240,5 +268,72 @@ internal static class OpenAIClientFactoryHelper
         }
 
         return null;
+    }
+
+    private sealed class OpenAIStrictStructuredOutputChatClient(IChatClient innerClient) : DelegatingChatClient(innerClient)
+    {
+        public override Task<ChatResponse> GetResponseAsync(
+            IEnumerable<ChatMessage> messages,
+            ChatOptions? options = null,
+            CancellationToken cancellationToken = default)
+            => base.GetResponseAsync(messages, PrepareOpenAIOptions(options), cancellationToken);
+
+        public override IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+            IEnumerable<ChatMessage> messages,
+            ChatOptions? options = null,
+            CancellationToken cancellationToken = default)
+            => base.GetStreamingResponseAsync(messages, PrepareOpenAIOptions(options), cancellationToken);
+
+        private static ChatOptions? PrepareOpenAIOptions(ChatOptions? options)
+        {
+            if (options?.ResponseFormat is not ChatResponseFormatJson { Schema: { } schemaElement } jsonFormat)
+            {
+                return options;
+            }
+
+            var sanitizedJson = OpenAISchemaSanitizer.Sanitize(schemaElement.GetRawText());
+            var schemaName = NormalizeSchemaName(jsonFormat.SchemaName);
+            var schemaDescription = jsonFormat.SchemaDescription;
+
+            var cloned = options.Clone();
+            var existingFactory = cloned.RawRepresentationFactory;
+
+            // Prevent Microsoft.Extensions.AI.OpenAI from overwriting ChatCompletionOptions.ResponseFormat with a non-strict format.
+            cloned.ResponseFormat = null;
+            cloned.RawRepresentationFactory = client =>
+            {
+                var completionOptions = existingFactory?.Invoke(client) as global::OpenAI.Chat.ChatCompletionOptions
+                    ?? new global::OpenAI.Chat.ChatCompletionOptions();
+                completionOptions.ResponseFormat = global::OpenAI.Chat.ChatResponseFormat.CreateJsonSchemaFormat(
+                    jsonSchemaFormatName: schemaName,
+                    jsonSchema: BinaryData.FromString(sanitizedJson),
+                    jsonSchemaFormatDescription: schemaDescription,
+                    jsonSchemaIsStrict: true);
+                return completionOptions;
+            };
+
+            return cloned;
+        }
+
+        private static string NormalizeSchemaName(string? rawName)
+        {
+            if (string.IsNullOrWhiteSpace(rawName))
+            {
+                return "structured_output";
+            }
+
+            var sb = new StringBuilder(Math.Min(rawName.Length, 64));
+            foreach (char c in rawName)
+            {
+                if (sb.Length >= 64)
+                {
+                    break;
+                }
+
+                sb.Append(char.IsAsciiLetterOrDigit(c) || c is '_' or '-' ? c : '_');
+            }
+
+            return sb.Length > 0 ? sb.ToString() : "structured_output";
+        }
     }
 }

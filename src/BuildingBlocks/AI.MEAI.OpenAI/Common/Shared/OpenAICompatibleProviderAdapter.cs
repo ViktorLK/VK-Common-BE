@@ -37,4 +37,7 @@ internal sealed class OpenAICompatibleProviderAdapter(VKAIProviderType provider 
 
     public VKError? TryMapException(Exception exception, TimeProvider timeProvider)
         => OpenAIClientFactoryHelper.TryMapException(exception, timeProvider);
+
+    public string? TranslateResponseSchema(string rawJsonSchema)
+        => OpenAISchemaSanitizer.SanitizeCompatible(rawJsonSchema);
 }

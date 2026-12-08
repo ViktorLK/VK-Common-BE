@@ -30,25 +30,25 @@ public sealed class VKPsycheDirectiveEntity : IVKTenantScoped, IVKFullAuditable
     /// <summary>
     /// Gets or sets behavioral boundaries and agent conduct rules.
     /// </summary>
-    [MaxLength(4000)]
+    [MaxLength(16000)]
     public string? BehaviorRules { get; set; }
 
     /// <summary>
     /// Gets or sets safety guidelines, content moderation, and guardrails.
     /// </summary>
-    [MaxLength(4000)]
+    [MaxLength(8000)]
     public string? SafetyRules { get; set; }
 
     /// <summary>
     /// Gets or sets output format requirements and response structure constraints.
     /// </summary>
-    [MaxLength(4000)]
+    [MaxLength(8000)]
     public string? OutputConstraints { get; set; }
 
     /// <summary>
     /// Gets or sets high-level overview, role framing, and global objectives.
     /// </summary>
-    [MaxLength(4000)]
+    [MaxLength(8000)]
     public string? Overview { get; set; }
 
     /// <summary>

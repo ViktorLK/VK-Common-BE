@@ -4,49 +4,37 @@ using VK.Blocks.Resilience;
 namespace VK.Blocks.AI.Cortex;
 
 /// <summary>
-/// Preset scenario-based resilience profiles for AI operations.
+/// Preset scenario-based deadline-only resilience profiles for AI turn orchestration (OWN-TURN-TIME).
+/// Turn orchestration owns only the outer turn-level total deadline; per-attempt retries and provider-scoped
+/// circuit breaking are owned by lower transport and routing layers.
 /// Follows [AP.01] and [AP.06].
 /// </summary>
 public static class VKCortexResilienceProfiles
 {
     /// <summary>
-    /// Default profile for standard LLM Chat completions:
-    /// 3x exponential backoff with jitter on transient errors (429/503/timeout),
-    /// 30-second single-call timeout, and circuit breaker protection.
+    /// Default deadline-only profile for standard LLM chat completions (OWN-TURN-TIME):
+    /// 30-second total turn deadline, with no turn-level retry and no global circuit breaker.
     /// </summary>
     public static VKStepResiliencePolicy ChatCompletionProfile { get; } = CreateChatProfile();
 
     /// <summary>
-    /// Creates a scenario-based resilience profile for standard LLM Chat completions with custom timeout and retries.
+    /// Creates a deadline-only resilience profile for standard LLM chat completions with an optional custom turn deadline
+    /// (OWN-TURN-TIME; no turn-level retry and no global circuit breaker).
     /// </summary>
-    public static VKStepResiliencePolicy CreateChatProfile(
-        TimeSpan? timeout = null,
-        int? maxRetries = null,
-        string? circuitBreakerKey = null)
+    public static VKStepResiliencePolicy CreateChatProfile(TimeSpan? timeout = null)
     {
-        return VKStepResiliencePolicy.Default
-            .WithTimeout(timeout ?? CortexConstants.Resilience.DefaultChatTimeout)
-            .WithCircuitBreaker(circuitBreakerKey ?? CortexConstants.Resilience.DefaultLlmCircuitBreakerKey)
-            .WithRetry(VKStepRetryPolicy.Default with
-            {
-                MaxRetries = maxRetries ?? CortexConstants.Resilience.DefaultChatMaxRetries,
-                InitialDelayMs = CortexConstants.Resilience.DefaultChatInitialDelayMs,
-                BackoffMultiplier = CortexConstants.Resilience.DefaultChatBackoffMultiplier,
-                UseJitter = true
-            });
+        return VKStepResiliencePolicy.None
+            .WithRetry(null)
+            .WithProfile(CortexConstants.Resilience.ChatCompletionProfile)
+            .WithTimeout(timeout ?? CortexConstants.Resilience.DefaultChatTimeout);
     }
 
     /// <summary>
-    /// Profile for fast tool calls or small embeddings:
-    /// 10-second timeout with 1 fast retry.
+    /// Deadline-only profile for fast tool calls or small embeddings (OWN-TURN-TIME):
+    /// 10-second turn-level timeout budget, with no turn-level retry and no global circuit breaker.
     /// </summary>
-    public static VKStepResiliencePolicy FastToolCallProfile { get; } = VKStepResiliencePolicy.Default
-        .WithTimeout(CortexConstants.Resilience.DefaultFastToolTimeout)
-        .WithCircuitBreaker(CortexConstants.Resilience.DefaultFastToolCircuitBreakerKey)
-        .WithRetry(VKStepRetryPolicy.Default with
-        {
-            MaxRetries = CortexConstants.Resilience.DefaultFastToolMaxRetries,
-            InitialDelayMs = CortexConstants.Resilience.DefaultFastToolInitialDelayMs,
-            UseJitter = false
-        });
+    public static VKStepResiliencePolicy FastToolCallProfile { get; } = VKStepResiliencePolicy.None
+        .WithRetry(null)
+        .WithProfile(CortexConstants.Resilience.FastToolCallProfile)
+        .WithTimeout(CortexConstants.Resilience.DefaultFastToolTimeout);
 }

@@ -33,19 +33,19 @@ public sealed class VKPsychePersonaEntity : IVKTenantScoped, IVKFullAuditable
     /// <summary>
     /// Gets or sets the detailed description and role framing for this persona.
     /// </summary>
-    [MaxLength(4000)]
+    [MaxLength(8000)]
     public required string Description { get; set; }
 
     /// <summary>
     /// Gets or sets the persona personality traits and behavioral nuances.
     /// </summary>
-    [VKPersistJson(MaxLength = 4000)]
+    [VKPersistJson(MaxLength = 8000)]
     public IReadOnlyDictionary<string, string> Traits { get; set; } = new Dictionary<string, string>();
 
     /// <summary>
     /// Gets or sets arbitrary JSON metadata extensions for runtime customization.
     /// </summary>
-    [VKPersistJson(MaxLength = 8000)]
+    [VKPersistJson(MaxLength = 32000)]
     public IReadOnlyDictionary<string, object> Extensions { get; set; } = new Dictionary<string, object>();
 
     /// <summary>

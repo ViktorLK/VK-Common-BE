@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using VK.Blocks.AI.Cortex.Common.Diagnostics.Internal;
 using VK.Blocks.AI.Psyche;
 using VK.Blocks.Core;
@@ -17,13 +16,13 @@ namespace VK.Blocks.AI.Cortex.SessionLifecycle.Internal;
 internal sealed class DefaultSessionLifecycleCoordinator : IVKSessionLifecycleCoordinator
 {
     private readonly TimeProvider _timeProvider;
-    private readonly IOptionsSnapshot<VKSessionLifecycleOptions> _options;
+    private readonly VKSessionLifecycleOptions _options;
     private readonly ILogger<DefaultSessionLifecycleCoordinator> _logger;
     private readonly IEnumerable<IVKSessionEndedHandler>? _handlers;
 
     public DefaultSessionLifecycleCoordinator(
         TimeProvider timeProvider,
-        IOptionsSnapshot<VKSessionLifecycleOptions> options,
+        VKSessionLifecycleOptions options,
         ILogger<DefaultSessionLifecycleCoordinator> logger,
         IEnumerable<IVKSessionEndedHandler>? handlers = null)
     {
@@ -39,12 +38,12 @@ internal sealed class DefaultSessionLifecycleCoordinator : IVKSessionLifecycleCo
         var now = _timeProvider.GetUtcNow();
         var idleDuration = now - lastActivityAt;
 
-        if (idleDuration >= _options.Value.IdleTimeout)
+        if (idleDuration >= _options.IdleTimeout)
         {
             return true;
         }
 
-        if (_options.Value.EnableCrossDayBoundary && now.UtcDateTime.Date > lastActivityAt.UtcDateTime.Date)
+        if (_options.EnableCrossDayBoundary && now.UtcDateTime.Date > lastActivityAt.UtcDateTime.Date)
         {
             return true;
         }

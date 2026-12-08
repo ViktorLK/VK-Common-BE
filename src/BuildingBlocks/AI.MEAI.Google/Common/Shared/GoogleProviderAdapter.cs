@@ -1,14 +1,11 @@
 #pragma warning disable MEAI001
 
 using System;
-using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
-using System.Threading;
-using System.Threading.Tasks;
 using Microsoft.Extensions.AI;
 using Mscc.GenerativeAI;
 using Mscc.GenerativeAI.Microsoft;
@@ -21,7 +18,7 @@ internal sealed class GoogleProviderAdapter : IVKMEAIProviderAdapter
     public VKAIProviderType Provider => VKAIProviderType.Google;
 
     [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
-        Justification = "Ownership of the inner GeminiChatClient is transferred to GoogleNoRetryChatClient.")]
+        Justification = "Ownership of the inner GeminiChatClient is transferred to GoogleRoutingChatClient.")]
     public IChatClient CreateChatClient(VKAIMEAIProviderSettings options, HttpClient httpClient)
     {
         VKGuard.NotNull(options);
@@ -30,7 +27,9 @@ internal sealed class GoogleProviderAdapter : IVKMEAIProviderAdapter
         var modelId = options.ChatModelId ?? "gemini-2.5-flash";
         var cleanModel = modelId.Replace("models/", "", StringComparison.OrdinalIgnoreCase);
         var googleAi = CreateGoogleClient(options, httpClient);
-        return new GoogleNoRetryChatClient(new GeminiChatClient(googleAi.GenerativeModel(cleanModel)));
+        var model = googleAi.GenerativeModel(cleanModel);
+        model.UseServerSentEventsFormat = true;
+        return new GoogleRoutingChatClient(googleAi, cleanModel, new GeminiChatClient(model));
     }
 
     public IEmbeddingGenerator<string, Embedding<float>> CreateEmbeddingGenerator(
@@ -40,31 +39,23 @@ internal sealed class GoogleProviderAdapter : IVKMEAIProviderAdapter
         VKGuard.NotNull(options);
         VKGuard.NotNull(httpClient);
 
-        var modelId = options.EmbeddingModelId ?? "text-embedding-004";
-        var cleanModel = modelId.Replace("models/", "", StringComparison.OrdinalIgnoreCase);
-        var googleAi = CreateGoogleClient(options, httpClient);
-        return new GeminiEmbeddingGenerator(googleAi.GenerativeModel(cleanModel));
+        var modelId = options.EmbeddingModelId ?? "gemini-embedding-001";
+        var apiKey = options.ApiKey?.Reveal() ?? string.Empty;
+        return new GoogleEmbeddingGenerator(httpClient, apiKey, modelId, options.Endpoint);
     }
 
     public ITextToSpeechClient CreateTextToSpeechClient(VKAIMEAIProviderSettings options, HttpClient httpClient)
         => throw new NotSupportedException($"Provider '{Provider}' is not supported for text-to-speech.");
 
     public ISpeechToTextClient CreateSpeechToTextClient(VKAIMEAIProviderSettings options, HttpClient httpClient)
-    {
-        VKGuard.NotNull(options);
-        VKGuard.NotNull(httpClient);
-
-        var cleanModel = (options.TranscriptionModelId ?? options.ChatModelId ?? "gemini-2.5-flash")
-            .Replace("models/", "", StringComparison.OrdinalIgnoreCase);
-        var googleAi = CreateGoogleClient(options, httpClient);
-        return googleAi.GenerativeModel(cleanModel).AsISpeechToTextClient();
-    }
+        => throw new NotSupportedException($"Provider '{Provider}' is not supported for speech-to-text.");
 
     public IImageGenerator CreateImageGenerator(VKAIMEAIProviderSettings options, HttpClient httpClient)
         => throw new NotSupportedException("Google image generation is not yet supported via Microsoft.Extensions.AI. Use OpenAI or AzureOpenAI.");
 
     public int? TryExtractHttpStatusCode(Exception exception) => exception switch
     {
+        GoogleEmbeddingHttpException embedEx when embedEx.StatusCode > 0 => embedEx.StatusCode,
         Mscc.GenerativeAI.Types.GeminiApiTimeoutException geminiTimeoutEx when geminiTimeoutEx.Response is not null => (int)geminiTimeoutEx.Response.StatusCode,
         Mscc.GenerativeAI.Types.GeminiApiException geminiEx when geminiEx.Response is not null => (int)geminiEx.Response.StatusCode,
         _ => null
@@ -72,6 +63,7 @@ internal sealed class GoogleProviderAdapter : IVKMEAIProviderAdapter
 
     public TimeSpan? TryExtractRetryAfter(Exception exception, TimeProvider timeProvider) => exception switch
     {
+        GoogleEmbeddingHttpException embedEx => ExtractRetryAfter(embedEx.RetryAfterHeader, embedEx.RetryAfterMsHeader, timeProvider),
         Mscc.GenerativeAI.Types.GeminiApiTimeoutException geminiTimeoutEx => ExtractRetryAfter(geminiTimeoutEx.Response?.Headers, timeProvider),
         Mscc.GenerativeAI.Types.GeminiApiException geminiEx => ExtractRetryAfter(geminiEx.Response?.Headers, timeProvider),
         _ => null
@@ -79,6 +71,14 @@ internal sealed class GoogleProviderAdapter : IVKMEAIProviderAdapter
 
     public VKError? TryMapException(Exception exception, TimeProvider timeProvider)
     {
+        if (exception is GoogleEmbeddingHttpException embedEx)
+        {
+            return MapStatusCode(
+                embedEx.StatusCode,
+                embedEx.ResponseBody,
+                ExtractRetryAfter(embedEx.RetryAfterHeader, embedEx.RetryAfterMsHeader, timeProvider));
+        }
+
         if (exception is Mscc.GenerativeAI.Types.GeminiApiTimeoutException)
         {
             return VKAIErrors.Timeout;
@@ -91,24 +91,27 @@ internal sealed class GoogleProviderAdapter : IVKMEAIProviderAdapter
 
         if (geminiEx.Response is not { } response)
         {
-            return VKAIErrors.ProviderError;
+            return HasTimeoutOrCancelException(geminiEx)
+                ? VKAIErrors.Timeout
+                : VKAIErrors.ProviderError;
         }
 
-        return (int)response.StatusCode switch
-        {
-            (int)HttpStatusCode.Unauthorized or (int)HttpStatusCode.Forbidden => VKAIErrors.AuthenticationFailed,
-            (int)HttpStatusCode.TooManyRequests => VKAIErrors.RateLimited(ExtractRetryAfter(response.Headers, timeProvider)),
-            (int)HttpStatusCode.RequestTimeout => VKAIErrors.Timeout,
-            (int)HttpStatusCode.NotFound => VKAIErrors.InvalidModel,
-            (int)HttpStatusCode.BadRequest => VKAIErrors.InvalidRequest(geminiEx.Message),
-            >= (int)HttpStatusCode.InternalServerError => VKAIErrors.ServiceUnavailable,
-            _ => VKAIErrors.ProviderError
-        };
+        return MapStatusCode(
+            (int)response.StatusCode,
+            geminiEx.Message,
+            ExtractRetryAfter(response.Headers, timeProvider));
     }
+
+    public string? TranslateResponseSchema(string rawJsonSchema)
+        => GoogleSchemaSanitizer.Sanitize(rawJsonSchema);
 
     private static GoogleAI CreateGoogleClient(VKAIMEAIProviderSettings options, HttpClient httpClient)
     {
         var apiKey = options.ApiKey?.Reveal() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(apiKey))
+        {
+            throw new UnauthorizedAccessException("Google Gemini API key is required.");
+        }
 
         // [MEA-06] Mscc.GenerativeAI BaseModel.SendAsync executes a 1-based retry loop (`index <= retry.Maximum`);
         // Maximum = 1 with an empty StatusCodes list runs at most 1 HTTP attempt with zero SDK-internal retries.
@@ -122,10 +125,116 @@ internal sealed class GoogleProviderAdapter : IVKMEAIProviderAdapter
             Timeout = TimeSpan.Zero
         };
 
+        if (!string.IsNullOrWhiteSpace(options.Endpoint))
+        {
+            requestOptions.BaseUrl = BuildBaseUrlTemplate(options.Endpoint);
+        }
+
         return new GoogleAI(
             apiKey: apiKey,
             httpClientFactory: new ResilientHttpClientFactory(httpClient),
             requestOptions: requestOptions);
+    }
+
+    private static VKError MapStatusCode(int statusCode, string message, TimeSpan? retryAfter)
+    {
+        return statusCode switch
+        {
+            (int)HttpStatusCode.Unauthorized or (int)HttpStatusCode.Forbidden => VKAIErrors.AuthenticationFailed,
+            (int)HttpStatusCode.TooManyRequests => VKAIErrors.RateLimited(retryAfter),
+            (int)HttpStatusCode.RequestTimeout => VKAIErrors.Timeout,
+            (int)HttpStatusCode.NotFound => VKAIErrors.InvalidModel,
+            (int)HttpStatusCode.BadRequest when IsContextWindowExceeded(message) => VKAIErrors.ContextWindowExceeded,
+            (int)HttpStatusCode.BadRequest => VKAIErrors.InvalidRequest(message),
+            (int)HttpStatusCode.GatewayTimeout => VKAIErrors.OutcomeUnknown,
+            >= (int)HttpStatusCode.InternalServerError => VKAIErrors.ServiceUnavailable,
+            _ => VKAIErrors.ProviderError
+        };
+    }
+
+    private static bool IsContextWindowExceeded(string? message)
+        => !string.IsNullOrWhiteSpace(message) &&
+           (message.Contains("context_length_exceeded", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("exceeds the maximum number of tokens", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("maximum context length", StringComparison.OrdinalIgnoreCase) ||
+            (message.Contains("token", StringComparison.OrdinalIgnoreCase) &&
+             message.Contains("exceed", StringComparison.OrdinalIgnoreCase)));
+
+    private static bool HasTimeoutOrCancelException(Exception exception)
+    {
+        for (Exception? current = exception.InnerException; current is not null; current = current.InnerException)
+        {
+            if (current is TimeoutException or OperationCanceledException)
+            {
+                return true;
+            }
+
+            if (current is AggregateException agg)
+            {
+                foreach (var inner in agg.InnerExceptions)
+                {
+                    if (inner is TimeoutException or OperationCanceledException || HasTimeoutOrCancelException(inner))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static string BuildBaseUrlTemplate(string endpoint)
+    {
+        var trimmed = endpoint.Trim().TrimEnd('/');
+        if (trimmed.Contains("{model}", StringComparison.OrdinalIgnoreCase))
+        {
+            return trimmed;
+        }
+
+        if (trimmed.EndsWith("/v1beta", StringComparison.OrdinalIgnoreCase))
+        {
+            trimmed = trimmed[..^"/v1beta".Length];
+        }
+        else if (trimmed.EndsWith("/v1", StringComparison.OrdinalIgnoreCase))
+        {
+            trimmed = trimmed[..^"/v1".Length];
+        }
+
+        return $"{trimmed.TrimEnd('/')}/{{version}}/{{model}}:{{method}}";
+    }
+
+    private static TimeSpan? ExtractRetryAfter(
+        RetryConditionHeaderValue? retryAfter,
+        string? rawRetryAfterMs,
+        TimeProvider timeProvider)
+    {
+        if (retryAfter is not null)
+        {
+            if (retryAfter.Delta is { } delta && delta > TimeSpan.Zero)
+            {
+                return delta;
+            }
+
+            if (retryAfter.Date is { } date)
+            {
+                TimeSpan diff = date - timeProvider.GetUtcNow();
+                if (diff > TimeSpan.Zero)
+                {
+                    return diff;
+                }
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(rawRetryAfterMs) &&
+            double.TryParse(rawRetryAfterMs, NumberStyles.Float, CultureInfo.InvariantCulture, out double ms) &&
+            double.IsFinite(ms) &&
+            ms > 0)
+        {
+            return TimeSpan.FromMilliseconds(ms);
+        }
+
+        return null;
     }
 
     private static TimeSpan? ExtractRetryAfter(HttpResponseHeaders? headers, TimeProvider timeProvider)
@@ -167,49 +276,6 @@ internal sealed class GoogleProviderAdapter : IVKMEAIProviderAdapter
         }
 
         return null;
-    }
-
-    /// <summary>
-    /// Ensures <see cref="GeminiChatClient"/> does not re-enable <c>Mscc.GenerativeAI</c> internal retries
-    /// when <see cref="ChatOptions.AdditionalProperties"/> is non-empty (which causes
-    /// <c>AbstractionMapper.ToGeminiGenerateContentRequestOptions</c> to construct a fresh default
-    /// <see cref="Mscc.GenerativeAI.Types.Retry"/>).
-    /// </summary>
-    private sealed class GoogleNoRetryChatClient(IChatClient innerClient) : DelegatingChatClient(innerClient)
-    {
-        public override Task<ChatResponse> GetResponseAsync(
-            IEnumerable<ChatMessage> messages,
-            ChatOptions? options = null,
-            CancellationToken cancellationToken = default)
-            => base.GetResponseAsync(messages, EnsureNoRetryOptions(options), cancellationToken);
-
-        public override IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
-            IEnumerable<ChatMessage> messages,
-            ChatOptions? options = null,
-            CancellationToken cancellationToken = default)
-            => base.GetStreamingResponseAsync(messages, EnsureNoRetryOptions(options), cancellationToken);
-
-        private static ChatOptions? EnsureNoRetryOptions(ChatOptions? options)
-        {
-            if (options?.AdditionalProperties is null || options.AdditionalProperties.Count == 0)
-            {
-                return options;
-            }
-
-            var cloned = options.Clone();
-            cloned.AdditionalProperties ??= new AdditionalPropertiesDictionary();
-            if (!cloned.AdditionalProperties.ContainsKey("RetryMaximum"))
-            {
-                cloned.AdditionalProperties["RetryMaximum"] = 1;
-            }
-
-            if (!cloned.AdditionalProperties.ContainsKey("RetryStatusCodes"))
-            {
-                cloned.AdditionalProperties["RetryStatusCodes"] = Array.Empty<int>();
-            }
-
-            return cloned;
-        }
     }
 
     private sealed class ResilientHttpClientFactory(HttpClient httpClient) : IHttpClientFactory
