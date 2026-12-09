@@ -58,7 +58,8 @@ internal sealed class DefaultAIRouter : IVKAIRouter
         }
 
         // 2. Order based on configured strategy
-        List<VKAIConnection> sorted = _options.Strategy switch
+        var effectiveStrategy = args.Strategy ?? _options.Strategy;
+        List<VKAIConnection> sorted = effectiveStrategy switch
         {
             VKAIRoutingStrategy.Weighted => healthy.OrderByDescending(GetWeightedScore).ToList(),
             VKAIRoutingStrategy.RoundRobin => Rotate(healthy, (uint)Interlocked.Increment(ref _roundRobinCounter)),

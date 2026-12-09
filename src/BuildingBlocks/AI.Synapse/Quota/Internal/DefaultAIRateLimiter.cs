@@ -29,6 +29,9 @@ internal sealed class DefaultAIRateLimiter : IVKAIRateLimiter, IDisposable
     }
 
     public bool HasAvailableCapacity(VKAIConnection connection)
+        => HasAvailableCapacity(connection, estimatedTokens: 0);
+
+    public bool HasAvailableCapacity(VKAIConnection connection, int estimatedTokens)
     {
         if (connection is null || string.IsNullOrWhiteSpace(connection.Id) || Volatile.Read(ref _disposed))
         {
@@ -37,32 +40,59 @@ internal sealed class DefaultAIRateLimiter : IVKAIRateLimiter, IDisposable
 
         if (!_entries.TryGetValue(connection.Id, out var entry))
         {
-            return true;
+            return estimatedTokens <= 0 || connection.TpmLimit is not (> 0 and int connTpm) || estimatedTokens <= connTpm;
         }
 
-        (int maxConcurrency, int rpm) = ResolveLimits(connection);
-        if (!entry.Matches(maxConcurrency, rpm))
+        (int maxConcurrency, int rpm, int tpm) = ResolveLimits(connection);
+        if (!entry.Matches(maxConcurrency, rpm, tpm))
         {
             if (entry.IsIdle())
             {
-                return true;
+                return tpm <= 0 || estimatedTokens <= 0 || estimatedTokens <= tpm;
             }
 
             RateLimiterStatistics? concurrencyStats = entry.Concurrency.GetStatistics();
             long inFlight = concurrencyStats is not null
                 ? Math.Max(0, entry.MaxConcurrency - concurrencyStats.CurrentAvailablePermits)
                 : 0;
-            return inFlight < maxConcurrency;
+            return inFlight < maxConcurrency && (tpm <= 0 || estimatedTokens <= 0 || estimatedTokens <= tpm);
         }
 
         RateLimiterStatistics? stats = entry.EffectiveLimiter.GetStatistics();
-        return stats is null || stats.CurrentAvailablePermits > 0;
+        if (stats is not null && stats.CurrentAvailablePermits <= 0)
+        {
+            return false;
+        }
+
+        if (entry.TpmBucket is not null && estimatedTokens > 0)
+        {
+            if (estimatedTokens > entry.Tpm)
+            {
+                return false;
+            }
+
+            RateLimiterStatistics? tpmStats = entry.TpmBucket.GetStatistics();
+            if (tpmStats is not null && tpmStats.CurrentAvailablePermits < estimatedTokens)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "Ownership of the acquired capacity lease is transferred to the caller.")]
     public ValueTask<IVKAICapacityLease> AcquireLeaseAsync(
         VKAIConnection connection,
         string? reservationId = null,
+        CancellationToken cancellationToken = default)
+        => AcquireLeaseAsync(connection, reservationId, estimatedTokens: 0, cancellationToken);
+
+    [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "Ownership of the acquired capacity lease is transferred to the caller.")]
+    public ValueTask<IVKAICapacityLease> AcquireLeaseAsync(
+        VKAIConnection connection,
+        string? reservationId,
+        int estimatedTokens,
         CancellationToken cancellationToken = default)
     {
         // [AP.01] boundary guard
@@ -74,6 +104,32 @@ internal sealed class DefaultAIRateLimiter : IVKAIRateLimiter, IDisposable
         var entry = GetOrCreateEntry(connection);
 
         var lease = entry.EffectiveLimiter.AttemptAcquire(1);
+        if (!lease.IsAcquired)
+        {
+            return ValueTask.FromResult<IVKAICapacityLease>(CreateCapacityLease(lease, connection.Id, reservationId));
+        }
+
+        if (entry.TpmBucket is not null && estimatedTokens > 0)
+        {
+            if (estimatedTokens > entry.Tpm)
+            {
+                lease.Dispose();
+                return ValueTask.FromResult<IVKAICapacityLease>(
+                    new RateLimitingCapacityLease(lease: null, connection.Id, reservationId, retryAfter: null));
+            }
+
+            using var tpmLease = entry.TpmBucket.AttemptAcquire(estimatedTokens);
+            if (!tpmLease.IsAcquired)
+            {
+                TimeSpan? tpmRetryAfter = tpmLease.TryGetMetadata(MetadataName.RetryAfter, out TimeSpan ra) && ra > TimeSpan.Zero
+                    ? ra
+                    : EstimateTpmRetryAfter(entry.TpmBucket, estimatedTokens, entry.Tpm);
+                lease.Dispose();
+                return ValueTask.FromResult<IVKAICapacityLease>(
+                    new RateLimitingCapacityLease(lease: null, connection.Id, reservationId, tpmRetryAfter));
+            }
+        }
+
         return ValueTask.FromResult<IVKAICapacityLease>(CreateCapacityLease(lease, connection.Id, reservationId));
     }
 
@@ -123,21 +179,22 @@ internal sealed class DefaultAIRateLimiter : IVKAIRateLimiter, IDisposable
         return new RateLimitingCapacityLease(lease: null, connectionId, reservationId, retryAfter);
     }
 
-    private (int MaxConcurrency, int Rpm) ResolveLimits(VKAIConnection connection)
+    private (int MaxConcurrency, int Rpm, int Tpm) ResolveLimits(VKAIConnection connection)
     {
         int maxConcurrency = connection.MaxConcurrency > 0
             ? connection.MaxConcurrency
             : Math.Max(1, _defaults.DefaultMaxConcurrency);
         int rpm = connection.RpmLimit ?? _defaults.DefaultRequestsPerMinute;
-        return (maxConcurrency, Math.Max(0, rpm));
+        int tpm = Math.Max(0, connection.TpmLimit ?? 0);
+        return (maxConcurrency, Math.Max(0, rpm), tpm);
     }
 
     private LimiterEntry GetOrCreateEntry(VKAIConnection connection)
     {
-        (int maxConcurrency, int rpm) = ResolveLimits(connection);
+        (int maxConcurrency, int rpm, int tpm) = ResolveLimits(connection);
 
         if (_entries.TryGetValue(connection.Id, out var existing) &&
-            existing.Matches(maxConcurrency, rpm))
+            existing.Matches(maxConcurrency, rpm, tpm))
         {
             return existing;
         }
@@ -149,12 +206,12 @@ internal sealed class DefaultAIRateLimiter : IVKAIRateLimiter, IDisposable
 
             if (_entries.TryGetValue(connection.Id, out existing))
             {
-                if (existing.Matches(maxConcurrency, rpm))
+                if (existing.Matches(maxConcurrency, rpm, tpm))
                 {
                     return existing;
                 }
 
-                var updated = new LimiterEntry(maxConcurrency, rpm);
+                var updated = new LimiterEntry(maxConcurrency, rpm, tpm);
                 _entries[connection.Id] = updated;
 
                 if (existing.IsIdle())
@@ -174,10 +231,20 @@ internal sealed class DefaultAIRateLimiter : IVKAIRateLimiter, IDisposable
                 EvictIdleEntryLocked();
             }
 
-            var created = new LimiterEntry(maxConcurrency, rpm);
+            var created = new LimiterEntry(maxConcurrency, rpm, tpm);
             _entries[connection.Id] = created;
             return created;
         }
+    }
+
+    private static TimeSpan EstimateTpmRetryAfter(TokenBucketRateLimiter limiter, int requiredTokens, int maxTpm)
+    {
+        RateLimiterStatistics? stats = limiter.GetStatistics();
+        long available = stats is not null ? Math.Max(0, stats.CurrentAvailablePermits) : 0;
+        long deficit = Math.Max(1, requiredTokens - available);
+        double ratio = Math.Clamp((double)deficit / Math.Max(1, maxTpm), 0.0, 1.0);
+        double estimatedMs = Math.Ceiling(ratio * 60_000.0);
+        return TimeSpan.FromMilliseconds(Math.Max(1, estimatedMs));
     }
 
     private void EvictIdleEntryLocked()
@@ -207,10 +274,11 @@ internal sealed class DefaultAIRateLimiter : IVKAIRateLimiter, IDisposable
 
     private sealed class LimiterEntry : IDisposable
     {
-        public LimiterEntry(int maxConcurrency, int rpm)
+        public LimiterEntry(int maxConcurrency, int rpm, int tpm)
         {
             MaxConcurrency = maxConcurrency;
             Rpm = rpm;
+            Tpm = tpm;
 
             Concurrency = new ConcurrencyLimiter(new ConcurrencyLimiterOptions
             {
@@ -236,16 +304,31 @@ internal sealed class DefaultAIRateLimiter : IVKAIRateLimiter, IDisposable
             {
                 EffectiveLimiter = Concurrency;
             }
+
+            if (tpm > 0)
+            {
+                TpmBucket = new TokenBucketRateLimiter(new TokenBucketRateLimiterOptions
+                {
+                    TokenLimit = tpm,
+                    TokensPerPeriod = tpm,
+                    ReplenishmentPeriod = TimeSpan.FromMinutes(1),
+                    AutoReplenishment = true,
+                    QueueLimit = 0,
+                    QueueProcessingOrder = QueueProcessingOrder.OldestFirst
+                });
+            }
         }
 
         public int MaxConcurrency { get; }
         public int Rpm { get; }
+        public int Tpm { get; }
         public ConcurrencyLimiter Concurrency { get; }
         public TokenBucketRateLimiter? TokenBucket { get; }
+        public TokenBucketRateLimiter? TpmBucket { get; }
         public RateLimiter EffectiveLimiter { get; }
 
-        public bool Matches(int maxConcurrency, int rpm) =>
-            MaxConcurrency == maxConcurrency && Rpm == rpm;
+        public bool Matches(int maxConcurrency, int rpm, int tpm) =>
+            MaxConcurrency == maxConcurrency && Rpm == rpm && Tpm == tpm;
 
         public bool IsIdle()
         {
@@ -262,6 +345,7 @@ internal sealed class DefaultAIRateLimiter : IVKAIRateLimiter, IDisposable
                 EffectiveLimiter.Dispose();
             }
 
+            TpmBucket?.Dispose();
             TokenBucket?.Dispose();
             Concurrency.Dispose();
         }

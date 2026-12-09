@@ -43,4 +43,9 @@ public sealed record VKAIRouteArgs
     /// Gets the session affinity key used for consistent routing in <see cref="VKAIRoutingStrategy.SessionAffinity"/>.
     /// </summary>
     public string? AffinityKey { get; init; }
+
+    /// <summary>
+    /// Gets the optional per-profile routing strategy override.
+    /// </summary>
+    public VKAIRoutingStrategy? Strategy { get; init; }
 }

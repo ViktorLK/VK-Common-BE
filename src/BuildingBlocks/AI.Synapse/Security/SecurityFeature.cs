@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using VK.Blocks.AI.Synapse.Common.DependencyInjection.Internal;
 using VK.Blocks.AI.Synapse.Security.Internal;
 using VK.Blocks.Core;
 
@@ -13,7 +14,7 @@ internal sealed partial class SecurityFeature
     {
         _ = options;
         services.TryAddSingleton<IVKConnectionValidator, DefaultConnectionValidator>();
-        services.Replace(ServiceDescriptor.Singleton<IVKAICredentialResolver, ConfigurationAICredentialResolver>());
+        services.ReplaceContractFallbackOrAdd<IVKAICredentialResolver, ConfigurationAICredentialResolver>(ServiceLifetime.Singleton);
     }
 
     // [SG Hook]

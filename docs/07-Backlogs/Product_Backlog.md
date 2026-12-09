@@ -9,12 +9,12 @@ VK.Blocks 全モジュールの未完了・保留タスク一覧です。優先�
 |:---:|:---:|:---:|:---:|:---:|:---:|---|
 | [#055](./AI/pbi-055-industrialize-token-counter-implementation.md) | 🔴 P1 | - | — | `AI` | `todo` | Industrialize Token Counter Implementation |
 | [#074](./AI/pbi-074-audit-and-fix-feature-toggle-(enabled)-orthogonality.md) | 🔴 P1 | - | — | `AI` | `todo` | Audit and Fix Feature Toggle (Enabled) Orthogonality |
-| [#047](./AI.Eidos/pbi-047-implement-streaming-contract-transformer-and-end-of-stream-sealing.md) | 🔴 P1 | - | — | `AI.Eidos` | `todo` | Implement Streaming Contract Transformer and End-of-Stream Sealing |
 | [#061](./AI.Eidos/pbi-061-integrate-opentelemetry-native-instrumentation-and-metrics-observability.md) | 🔴 P1 | - | — | `AI.Eidos` | `todo` | Integrate OpenTelemetry Native Instrumentation and Metrics Observability |
-| [#050](./AI.Psyche/pbi-050-support-streaming-pipeline-(ivkpsychestreamingpipeline-&-ttft-profiling).md) | 🔴 P1 | - | — | `AI.Psyche` | `todo` | Support Streaming Pipeline & Tapestry (IVKPsycheStreamingPipeline & TTFT Profiling) |
+| [#145](./AI.MEAI.Google/pbi-145-implement-googleschemasanitizer-for-translateresponseschema-in-aimeaigoogle.md) | 🔴 P1 | 3 pts | — | `AI.MEAI.Google` | `todo` | Implement GoogleSchemaSanitizer for TranslateResponseSchema in AI.MEAI.Google |
 | [#053](./AI.SemanticKernel/pbi-053-full-implementation-of-aisk-retrieval-engine.md) | 🔴 P1 | - | — | `AI.SemanticKernel` | `todo` | Full implementation of AISK Retrieval Engine |
 | [#060](./AI.SemanticKernel/pbi-060-industrial-telemetry-and-semantic-logging-implementation.md) | 🔴 P1 | - | — | `AI.SemanticKernel` | `todo` | Industrial Telemetry and Semantic Logging Implementation |
 | [#086](./Authorization/pbi-086-audit-log-integration.md) | 🔴 P1 | 3 pts | ✅ | `Authorization` | `todo` | Audit Log Integration |
+| [#116](./Labs/pbi-116-[pwp]-signalr-real-time-integration.md) | 🔴 P1 | - | — | `Labs` | `todo` | [PWP] SignalR Real-time Integration |
 
 ## 🏗️ Core (10)
 
@@ -31,7 +31,7 @@ VK.Blocks 全モジュールの未完了・保留タスク一覧です。優先�
 | [#022](./Core/pbi-022-explore-c-12-interceptors-for-compile-time-di-registration-verification.md) | 🔵 P3 | - | — | `debt` | `icebox` | Explore C# 12 Interceptors for Compile-Time DI Registration Verification | - |
 | [#024](./Core/pbi-024-code-quality-alignment-vkerrortype-order-and-pagination-types-consolidation.md) | 🔵 P3 | 3 pts | ✅ | `debt` | `icebox` | Code Quality Alignment: VKErrorType Order and Pagination Types Consolidation | - |
 
-## 🧠 AI (5)
+## 🧠 AI (6)
 
 | ID | Priority | Points | Ready | Category | Status | Title | Sprint |
 |:---:|:---:|:---:|:---:|:---:|:---:|---|:---:|
@@ -39,6 +39,7 @@ VK.Blocks 全モジュールの未完了・保留タスク一覧です。優先�
 | [#074](./AI/pbi-074-audit-and-fix-feature-toggle-(enabled)-orthogonality.md) | 🔴 P1 | - | — | `debt` | `todo` | Audit and Fix Feature Toggle (Enabled) Orthogonality | - |
 | [#075](./AI/pbi-075-decouple-hardcoded-ai-dependencies-from-di-source-generator.md) | 🟡 P2 | - | — | `debt` | `icebox` | Decouple Hardcoded AI Dependencies from DI Source Generator | - |
 | [#078](./AI/pbi-078-evaluate-and-cleanup-redundant-ivkaiprovideroverrides-interface.md) | 🟡 P2 | - | — | `debt` | `icebox` | Evaluate and Cleanup Redundant IVKAIProviderOverrides Interface | - |
+| [#146](./AI/pbi-146-end-to-end-structured-output-streaming-pipeline-across-ai-eidos-psyche-and-cortex.md) | 🟡 P2 | 8 pts | — | `feature` | `todo` | End-to-End Structured Output Streaming Pipeline Across AI, Eidos, Psyche, and Cortex | - |
 | [#144](./AI/pbi-144-audit-aiguardrails-slice-and-reconcile-overlapping-governance-contracts.md) | 🔵 P3 | 2 pts | ✅ | `debt` | `icebox` | Audit AI.Guardrails slice and reconcile overlapping Governance contracts | - |
 
 ## 📋 AI.Cognitive (1)
@@ -57,14 +58,12 @@ VK.Blocks 全モジュールの未完了・保留タスク一覧です。優先�
 | [#063](./AI.Efferent/pbi-063-barge-in-interruption-and-delivery-watermark-telemetry.md) | 🟡 P2 | - | — | `debt` | `icebox` | Barge-in Interruption and Delivery Watermark Telemetry | - |
 | [#068](./AI.Efferent/pbi-068-ai-watermarking-and-regulatory-compliance-injection.md) | 🔵 P3 | - | — | `debt` | `icebox` | AI Watermarking and Regulatory Compliance Injection | - |
 
-## 📋 AI.Eidos (7)
+## 📋 AI.Eidos (5)
 
 | ID | Priority | Points | Ready | Category | Status | Title | Sprint |
 |:---:|:---:|:---:|:---:|:---:|:---:|---|:---:|
-| [#047](./AI.Eidos/pbi-047-implement-streaming-contract-transformer-and-end-of-stream-sealing.md) | 🔴 P1 | - | — | `debt` | `todo` | Implement Streaming Contract Transformer and End-of-Stream Sealing | - |
 | [#061](./AI.Eidos/pbi-061-integrate-opentelemetry-native-instrumentation-and-metrics-observability.md) | 🔴 P1 | - | — | `debt` | `todo` | Integrate OpenTelemetry Native Instrumentation and Metrics Observability | - |
 | [#054](./AI.Eidos/pbi-054-implement-lenient-and-partial-tolerancemodes-in-materialization-binder.md) | 🟡 P2 | - | — | `debt` | `icebox` | Implement Lenient and Partial ToleranceModes in Materialization Binder | - |
-| [#066](./AI.Eidos/pbi-066-support-streaming-partial-materialization-and-json-patch-incremental-push.md) | 🟡 P2 | - | — | `debt` | `icebox` | Support Streaming Partial Materialization and JSON Patch Incremental Push | - |
 | [#067](./AI.Eidos/pbi-067-adaptive-multi-model-fallback-and-reflective-circuit-breaker-routing.md) | 🟡 P2 | - | — | `debt` | `icebox` | Adaptive Multi-Model Fallback and Reflective Circuit Breaker Routing | - |
 | [#071](./AI.Eidos/pbi-071-deep-integration-with-json-schema-based-guided-decoding-engine.md) | 🔵 P3 | - | — | `debt` | `icebox` | Deep Integration with JSON Schema-Based Guided Decoding Engine | - |
 | [#073](./AI.Eidos/pbi-073-raw-response-audit-storage-and-contract-schema-master-registry.md) | 🔵 P3 | - | — | `debt` | `icebox` | Raw Response Audit Storage and Contract Schema Master Registry | - |
@@ -75,11 +74,16 @@ VK.Blocks 全モジュールの未完了・保留タスク一覧です。優先�
 |:---:|:---:|:---:|:---:|:---:|:---:|---|:---:|
 | [#049](./AI.Engram/pbi-049-support-streaming-compression-for-large-token-jobs.md) | 🔵 P3 | - | — | `debt` | `icebox` | Support Streaming Compression for Large Token Jobs | - |
 
-## 📋 AI.Psyche (7)
+## 📋 AI.MEAI.Google (1)
 
 | ID | Priority | Points | Ready | Category | Status | Title | Sprint |
 |:---:|:---:|:---:|:---:|:---:|:---:|---|:---:|
-| [#050](./AI.Psyche/pbi-050-support-streaming-pipeline-(ivkpsychestreamingpipeline-&-ttft-profiling).md) | 🔴 P1 | - | — | `debt` | `todo` | Support Streaming Pipeline & Tapestry (IVKPsycheStreamingPipeline & TTFT Profiling) | - |
+| [#145](./AI.MEAI.Google/pbi-145-implement-googleschemasanitizer-for-translateresponseschema-in-aimeaigoogle.md) | 🔴 P1 | 3 pts | — | `feature` | `todo` | Implement GoogleSchemaSanitizer for TranslateResponseSchema in AI.MEAI.Google | - |
+
+## 📋 AI.Psyche (6)
+
+| ID | Priority | Points | Ready | Category | Status | Title | Sprint |
+|:---:|:---:|:---:|:---:|:---:|:---:|---|:---:|
 | [#052](./AI.Psyche/pbi-052-eliminate-redundant-optionsenabled-checks-in-feature-hooks.md) | 🟡 P2 | - | — | `debt` | `icebox` | Eliminate redundant options.Enabled checks in feature hooks | - |
 | [#059](./AI.Psyche/pbi-059-implement-channels-based-asynchronous-pipeline-post-processing-and-backpressure.md) | 🟡 P2 | - | — | `debt` | `icebox` | Implement Channels-based asynchronous pipeline post-processing and backpressure | - |
 | [#072](./AI.Psyche/pbi-072-prompt-cache-linter-&-advisory-system-(pca).md) | 🟡 P2 | - | — | `debt` | `icebox` | Prompt Cache Linter & Advisory System (PCA) | - |

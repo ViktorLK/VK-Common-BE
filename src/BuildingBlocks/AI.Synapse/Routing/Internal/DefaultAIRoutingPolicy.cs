@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
+using VK.Blocks.AI.Synapse.Common.Diagnostics.Internal;
 using VK.Blocks.Core;
 using VK.Blocks.Resilience;
 
@@ -44,6 +47,8 @@ internal sealed class DefaultAIRoutingPolicy : IVKAIRoutingPolicy
     private readonly IVKCircuitBreaker _circuitBreaker;
     private readonly IVKAIRateLimiter _rateLimiter;
     private readonly IVKAIFailurePolicy _failurePolicy;
+    private readonly InFlightAttemptRegistry? _inFlightRegistry;
+    private readonly ILogger<DefaultAIRoutingPolicy>? _logger;
 
     public DefaultAIRoutingPolicy(
         IVKAIProviderPool providerPool,
@@ -58,7 +63,9 @@ internal sealed class DefaultAIRoutingPolicy : IVKAIRoutingPolicy
         IVKGuidGenerator guidGenerator,
         IVKCircuitBreaker circuitBreaker,
         IVKAIRateLimiter rateLimiter,
-        IVKAIFailurePolicy failurePolicy)
+        IVKAIFailurePolicy failurePolicy,
+        InFlightAttemptRegistry? inFlightRegistry = null,
+        ILogger<DefaultAIRoutingPolicy>? logger = null)
     {
         _providerPool = VKGuard.NotNull(providerPool);
         _router = VKGuard.NotNull(router);
@@ -73,6 +80,8 @@ internal sealed class DefaultAIRoutingPolicy : IVKAIRoutingPolicy
         _circuitBreaker = VKGuard.NotNull(circuitBreaker);
         _rateLimiter = VKGuard.NotNull(rateLimiter);
         _failurePolicy = VKGuard.NotNull(failurePolicy);
+        _inFlightRegistry = inFlightRegistry;
+        _logger = logger;
     }
 
     public bool IsNoOp => false;
@@ -176,25 +185,34 @@ internal sealed class DefaultAIRoutingPolicy : IVKAIRoutingPolicy
             lastFailure.ConnectionId
         };
 
-        string? failedProvider = null;
-        if (!decision.AllowCrossProviderFailover)
+        VKAIRouteCandidate? failedCandidate = null;
+        for (int i = 0; i < decision.Candidates.Count; i++)
         {
-            for (int i = 0; i < decision.Candidates.Count; i++)
+            if (string.Equals(decision.Candidates[i].ConnectionId, lastFailure.ConnectionId, StringComparison.OrdinalIgnoreCase))
             {
-                if (string.Equals(decision.Candidates[i].ConnectionId, lastFailure.ConnectionId, StringComparison.OrdinalIgnoreCase))
-                {
-                    failedProvider = decision.Candidates[i].Provider;
-                    break;
-                }
+                failedCandidate = decision.Candidates[i];
+                break;
             }
         }
 
-        Dictionary<string, VKAIConnection>? connectionMap = null;
+        string? failedProvider = !decision.AllowCrossProviderFailover ? failedCandidate?.Provider : null;
+
         var poolResult = await _providerPool.GetAvailablePoolAsync(cancellationToken).ConfigureAwait(false);
-        if (poolResult.IsSuccess)
+        if (poolResult.IsFailure)
         {
-            connectionMap = BuildConnectionMap(poolResult.Value);
+            return VKResult.Failure<VKAIRouteSelection>(poolResult.Errors);
         }
+
+        Dictionary<string, VKAIConnection> connectionMap = BuildConnectionMap(poolResult.Value);
+
+        string? traceId = request.OriginalRequest.CorrelationTags?.TraceId
+            ?? lastFailure.CorrelationTags?.TraceId
+            ?? Activity.Current?.TraceId.ToString();
+        _logger?.ProviderFailedFallback(
+            failedCandidate?.Provider ?? "Unknown",
+            failedCandidate?.ModelId ?? lastFailure.ConnectionId,
+            lastFailure.FailureKind.ToString(),
+            traceId);
 
         return await TryAcquireSelectionAsync(
             request.OriginalRequest,
@@ -220,13 +238,27 @@ internal sealed class DefaultAIRoutingPolicy : IVKAIRoutingPolicy
         var effectiveRequest = request;
         var profile = ResolveProfile(effectiveRequest.Profile);
 
+        if (_routingOptions.Profiles.Count > 0 &&
+            !string.IsNullOrWhiteSpace(effectiveRequest.Profile) &&
+            profile is null)
+        {
+            return VKResult.Failure<(VKAIRouteDecision, Dictionary<string, VKAIConnection>, bool)>(
+                VKAISynapseErrors.ProviderNotFound);
+        }
+
         if (!skipCumulativeQuotaCheck &&
             effectiveRequest.ScopeKey is { } scopeKey &&
             (_quotaOptions.MaxCumulativeTokens.HasValue || _quotaOptions.MaxCumulativeCost.HasValue))
         {
             var usage = await _cumulativeQuotaStore.GetUsageAsync(scopeKey, cancellationToken).ConfigureAwait(false);
-            if ((_quotaOptions.MaxCumulativeTokens.HasValue && usage.TotalTokens >= _quotaOptions.MaxCumulativeTokens.Value) ||
-                (_quotaOptions.MaxCumulativeCost.HasValue && usage.TotalCost >= _quotaOptions.MaxCumulativeCost.Value))
+            long estimatedTokens = Math.Max(0L, effectiveRequest.EstimatedContextTokens ?? 0);
+            bool tokensExceeded = _quotaOptions.MaxCumulativeTokens.HasValue &&
+                (usage.TotalTokens >= _quotaOptions.MaxCumulativeTokens.Value ||
+                 usage.TotalTokens + estimatedTokens > _quotaOptions.MaxCumulativeTokens.Value);
+            bool costExceeded = _quotaOptions.MaxCumulativeCost.HasValue &&
+                usage.TotalCost >= _quotaOptions.MaxCumulativeCost.Value;
+
+            if (tokensExceeded || costExceeded)
             {
                 if (!isDowngraded &&
                     _quotaOptions.ExceededBehavior == VKQuotaExceededBehavior.Downgrade &&
@@ -298,7 +330,8 @@ internal sealed class DefaultAIRoutingPolicy : IVKAIRoutingPolicy
         var routeArgs = new VKAIRouteArgs
         {
             PreferredConnectionId = isPinned ? pinnedConnectionId : effectiveRequest.PreferredConnectionId,
-            AffinityKey = affinityKey
+            AffinityKey = affinityKey,
+            Strategy = profile?.Strategy
         };
 
         var candidatesResult = await _router.ResolveCandidatesAsync(routeArgs, validPool, cancellationToken).ConfigureAwait(false);
@@ -341,7 +374,7 @@ internal sealed class DefaultAIRoutingPolicy : IVKAIRoutingPolicy
         {
             Candidates = candidates.AsReadOnly(),
             ProfileName = profile?.Name,
-            MaxFailoverAttempts = candidates.Count > 1 ? candidates.Count - 1 : 0,
+            MaxFailoverAttempts = Math.Min(Math.Max(0, candidates.Count - 1), Math.Max(0, _routingOptions.MaxFallbackAttempts)),
             AllowCrossProviderFailover = profile?.AllowCrossProviderFailover ?? _routingOptions.EnableCrossProviderFallback,
             SwitchableFailures = DefaultSwitchableFailures
         };
@@ -359,9 +392,11 @@ internal sealed class DefaultAIRoutingPolicy : IVKAIRoutingPolicy
         int attemptNo,
         int maxAttempts,
         bool hasDowngraded,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool skipTokenBudgetCheck = false)
     {
-        VKError? lastError = null;
+        bool hadRateLimitRejection = false;
+        TimeSpan? shortestRetryAfter = null;
 
         for (int i = 0; i < decision.Candidates.Count; i++)
         {
@@ -374,6 +409,11 @@ internal sealed class DefaultAIRoutingPolicy : IVKAIRoutingPolicy
             if (!decision.AllowCrossProviderFailover &&
                 failedProvider is not null &&
                 !string.Equals(candidate.Provider, failedProvider, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (connectionMap is null || !connectionMap.TryGetValue(candidate.ConnectionId, out var connection))
             {
                 continue;
             }
@@ -395,27 +435,14 @@ internal sealed class DefaultAIRoutingPolicy : IVKAIRoutingPolicy
                 acquiredHalfOpenProbe = true;
             }
 
-            VKAIConnection connection = connectionMap is not null &&
-                connectionMap.TryGetValue(candidate.ConnectionId, out var pooled)
-                    ? pooled
-                    : new VKAIConnection
-                    {
-                        Id = candidate.ConnectionId,
-                        Name = candidate.ConnectionId,
-                        ModelId = candidate.ModelId,
-                        DeploymentName = candidate.DeploymentName,
-                        CredentialRef = candidate.CredentialRef,
-                        Endpoint = candidate.Endpoint?.ToString(),
-                        Region = candidate.Region
-                    };
-
             string reservationId = _guidGenerator.Create().ToString("N");
             IVKAICapacityLease? lease = null;
 
             try
             {
+                int estimatedTokensForConnection = Math.Max(0, originalRequest.EstimatedContextTokens ?? 0);
                 lease = await _rateLimiter
-                    .AcquireLeaseAsync(connection, reservationId, cancellationToken)
+                    .AcquireLeaseAsync(connection, reservationId, estimatedTokensForConnection, cancellationToken)
                     .ConfigureAwait(false);
 
                 if (!lease.IsAcquired)
@@ -428,11 +455,26 @@ internal sealed class DefaultAIRoutingPolicy : IVKAIRoutingPolicy
                         _circuitBreaker.ReleaseHalfOpenProbe(candidate.ConnectionId);
                     }
 
-                    lastError = VKAISynapseErrors.CreateRateLimitExceeded(retryAfter);
+                    hadRateLimitRejection = true;
+                    string? rateLimitTraceId = originalRequest.CorrelationTags?.TraceId ?? Activity.Current?.TraceId.ToString();
+                    _logger?.RateLimitExceeded(
+                        candidate.Provider,
+                        candidate.ModelId,
+                        connection.MaxConcurrency,
+                        connection.RpmLimit ?? 0,
+                        rateLimitTraceId);
+                    if (retryAfter is { } ra && ra > TimeSpan.Zero &&
+                        (!shortestRetryAfter.HasValue || ra < shortestRetryAfter.Value))
+                    {
+                        shortestRetryAfter = ra;
+                    }
+
                     continue;
                 }
 
-                if (originalRequest.ScopeKey is { } scopeKey &&
+                VKAIScopeKey? reservedScopeKey = null;
+                if (!skipTokenBudgetCheck &&
+                    originalRequest.ScopeKey is { } scopeKey &&
                     originalRequest.EstimatedContextTokens is > 0 and var estimatedTokens)
                 {
                     var reserveResult = await _tokenBudgetManager
@@ -487,18 +529,38 @@ internal sealed class DefaultAIRoutingPolicy : IVKAIRoutingPolicy
                                     attemptNo,
                                     downgradedMaxAttempts,
                                     hasDowngraded: true,
-                                    cancellationToken).ConfigureAwait(false);
+                                    cancellationToken,
+                                    skipTokenBudgetCheck: true).ConfigureAwait(false);
                             }
                         }
 
                         return VKResult.Failure<VKAIRouteSelection>(reserveResult.Errors);
                     }
+
+                    reservedScopeKey = scopeKey;
                 }
+
+                IVKAICapacityLease effectiveLease = new SynapseAttemptLease(
+                    lease,
+                    candidate.ConnectionId,
+                    reservationId,
+                    acquiredHalfOpenProbe,
+                    reservedScopeKey,
+                    _circuitBreaker,
+                    _tokenBudgetManager,
+                    _inFlightRegistry);
+
+                string? routedTraceId = originalRequest.CorrelationTags?.TraceId ?? Activity.Current?.TraceId.ToString();
+                _logger?.RequestRouted(
+                    candidate.Provider,
+                    candidate.ModelId,
+                    originalRequest.ScopeKey?.Value,
+                    routedTraceId);
 
                 return VKResult.Success(new VKAIRouteSelection
                 {
                     Candidate = candidate,
-                    Lease = lease,
+                    Lease = effectiveLease,
                     Decision = decision,
                     AttemptNo = attemptNo,
                     MaxAttempts = maxAttempts
@@ -516,7 +578,10 @@ internal sealed class DefaultAIRoutingPolicy : IVKAIRoutingPolicy
             }
         }
 
-        return VKResult.Failure<VKAIRouteSelection>(lastError ?? VKAISynapseErrors.NoAvailableProvider);
+        return VKResult.Failure<VKAIRouteSelection>(
+            hadRateLimitRejection
+                ? VKAISynapseErrors.CreateRateLimitExceeded(shortestRetryAfter)
+                : VKAISynapseErrors.NoAvailableProvider);
     }
 
     private VKAIProfile? ResolveProfile(string? profileName)
@@ -538,7 +603,8 @@ internal sealed class DefaultAIRoutingPolicy : IVKAIRoutingPolicy
 
         string? effectiveCurrentName = currentProfile?.Name ?? currentProfileName;
         if (!string.IsNullOrWhiteSpace(candidate) &&
-            !string.Equals(candidate, effectiveCurrentName, StringComparison.OrdinalIgnoreCase))
+            !string.Equals(candidate, effectiveCurrentName, StringComparison.OrdinalIgnoreCase) &&
+            (_routingOptions.Profiles.Count == 0 || ResolveProfile(candidate) is not null))
         {
             fallbackProfileName = candidate;
             return true;
@@ -603,5 +669,95 @@ internal sealed class DefaultAIRoutingPolicy : IVKAIRoutingPolicy
         }
 
         return DefaultSwitchableFailures.TryGetValue(failureKind, out bool defaultSwitchable) && defaultSwitchable;
+    }
+
+    private sealed class SynapseAttemptLease : IVKAICapacityLease
+    {
+        private readonly IVKAICapacityLease _innerLease;
+        private readonly bool _acquiredHalfOpenProbe;
+        private readonly VKAIScopeKey? _tokenScopeKey;
+        private readonly IVKCircuitBreaker _circuitBreaker;
+        private readonly IVKAITokenBudgetManager _tokenBudgetManager;
+        private readonly InFlightAttemptRegistry? _registry;
+        private int _observed;
+        private int _disposed;
+
+        public SynapseAttemptLease(
+            IVKAICapacityLease innerLease,
+            string connectionId,
+            string reservationId,
+            bool acquiredHalfOpenProbe,
+            VKAIScopeKey? tokenScopeKey,
+            IVKCircuitBreaker circuitBreaker,
+            IVKAITokenBudgetManager tokenBudgetManager,
+            InFlightAttemptRegistry? registry)
+        {
+            _innerLease = innerLease;
+            ConnectionId = connectionId;
+            ReservationId = reservationId;
+            _acquiredHalfOpenProbe = acquiredHalfOpenProbe;
+            _tokenScopeKey = tokenScopeKey;
+            _circuitBreaker = circuitBreaker;
+            _tokenBudgetManager = tokenBudgetManager;
+            _registry = registry;
+            _registry?.Register(reservationId, () => Volatile.Write(ref _observed, 1));
+        }
+
+        public bool IsAcquired => _innerLease.IsAcquired;
+        public string ConnectionId { get; }
+        public string? ReservationId { get; }
+        public TimeSpan? RetryAfter => _innerLease.RetryAfter;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            {
+                return;
+            }
+
+            try
+            {
+                _innerLease.Dispose();
+            }
+            finally
+            {
+                _registry?.Unregister(ReservationId);
+
+                if (Volatile.Read(ref _observed) == 0)
+                {
+                    if (_acquiredHalfOpenProbe)
+                    {
+                        _circuitBreaker.ReleaseHalfOpenProbe(ConnectionId);
+                    }
+
+                    if (_tokenScopeKey is { } scope && !string.IsNullOrWhiteSpace(ReservationId))
+                    {
+                        if (_tokenBudgetManager is Quota.Internal.DefaultAITokenBudgetManager syncManager)
+                        {
+                            syncManager.ReleaseTokensSync(scope, ReservationId);
+                        }
+                        else
+                        {
+                            _ = ReleaseFallbackAsync(_tokenBudgetManager, scope, ReservationId);
+                        }
+                    }
+                }
+            }
+        }
+
+        private static async Task ReleaseFallbackAsync(
+            IVKAITokenBudgetManager tokenBudgetManager,
+            VKAIScopeKey scopeKey,
+            string reservationId)
+        {
+            try
+            {
+                await tokenBudgetManager.ReleaseTokensAsync(scopeKey, reservationId, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // Best-effort compensation on un-observed lease disposal.
+            }
+        }
     }
 }

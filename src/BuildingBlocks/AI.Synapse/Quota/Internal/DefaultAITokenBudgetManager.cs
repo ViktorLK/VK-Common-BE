@@ -23,6 +23,7 @@ internal sealed class DefaultAITokenBudgetManager : IVKAITokenBudgetManager, IDi
     private readonly TimeProvider _timeProvider;
     private readonly ConcurrentDictionary<string, TokenBucketRateLimiter> _limiters = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, long> _refundCredits = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, long> _debtTokens = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, ReservationEntry> _reservations = new(StringComparer.Ordinal);
     private readonly object _syncRoot = new();
     private bool _disposed;
@@ -54,6 +55,8 @@ internal sealed class DefaultAITokenBudgetManager : IVKAITokenBudgetManager, IDi
         int maxTpm = GetMaxTpm();
 
         int drawnFromCredit;
+        long debt;
+        long remaining;
         TokenBucketRateLimiter? limiter = null;
 
         lock (_syncRoot)
@@ -66,8 +69,11 @@ internal sealed class DefaultAITokenBudgetManager : IVKAITokenBudgetManager, IDi
                 return Task.FromResult(VKResult.Success());
             }
 
-            drawnFromCredit = DrawRefundCreditLocked(scopeId, estimatedTokens);
-            int remaining = estimatedTokens - drawnFromCredit;
+            debt = _debtTokens.GetValueOrDefault(scopeId);
+            long totalNeeded = (long)estimatedTokens + debt;
+            int cappedNeeded = (int)Math.Min(int.MaxValue, totalNeeded);
+            drawnFromCredit = DrawRefundCreditLocked(scopeId, cappedNeeded);
+            remaining = totalNeeded - drawnFromCredit;
 
             if (remaining > 0)
             {
@@ -81,17 +87,16 @@ internal sealed class DefaultAITokenBudgetManager : IVKAITokenBudgetManager, IDi
             }
         }
 
-        int remainderToAcquire = estimatedTokens - drawnFromCredit;
-        if (remainderToAcquire > 0)
+        if (remaining > 0)
         {
             RateLimitLease? lease = null;
             try
             {
-                lease = limiter!.AttemptAcquire(remainderToAcquire);
+                lease = limiter!.AttemptAcquire((int)remaining);
 
                 if (!lease.IsAcquired)
                 {
-                    TimeSpan retryAfter = ResolveRetryAfter(lease, limiter, remainderToAcquire, maxTpm);
+                    TimeSpan retryAfter = ResolveRetryAfter(lease, limiter, (int)remaining, maxTpm);
                     RefundCredit(scopeId, drawnFromCredit, maxTpm);
                     return Task.FromResult(VKResult.Failure(VKAISynapseErrors.CreateQuotaExceeded(retryAfter)));
                 }
@@ -112,6 +117,11 @@ internal sealed class DefaultAITokenBudgetManager : IVKAITokenBudgetManager, IDi
             if (_disposed)
             {
                 return Task.FromResult(VKResult.Success());
+            }
+
+            if (debt > 0)
+            {
+                SubtractDebtLocked(scopeId, debt);
             }
 
             if (_reservations.ContainsKey(invocationId))
@@ -182,7 +192,12 @@ internal sealed class DefaultAITokenBudgetManager : IVKAITokenBudgetManager, IDi
 
             limiter = GetOrCreateLimiterLocked(scopeId, maxTpm);
             int toAcquire = Math.Min(remainingDelta, maxTpm);
-            using var _ = limiter.AttemptAcquire(toAcquire);
+            using var lease = limiter.AttemptAcquire(toAcquire);
+            int unpaid = lease.IsAcquired ? remainingDelta - toAcquire : remainingDelta;
+            if (unpaid > 0)
+            {
+                AddDebtLocked(scopeId, unpaid, maxTpm);
+            }
         }
 
         return Task.FromResult(VKResult.Success());
@@ -198,9 +213,23 @@ internal sealed class DefaultAITokenBudgetManager : IVKAITokenBudgetManager, IDi
         cancellationToken.ThrowIfCancellationRequested();
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed), this);
 
+        ReleaseTokensSync(scopeKey, invocationId);
+        return Task.FromResult(VKResult.Success());
+    }
+
+    internal void ReleaseTokensSync(VKAIScopeKey scopeKey, string invocationId)
+    {
+        if (string.IsNullOrWhiteSpace(invocationId) || Volatile.Read(ref _disposed))
+        {
+            return;
+        }
+
         lock (_syncRoot)
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_disposed)
+            {
+                return;
+            }
 
             if (_reservations.TryRemove(invocationId, out var reservation) &&
                 _options.EnableTokenBudget &&
@@ -212,8 +241,6 @@ internal sealed class DefaultAITokenBudgetManager : IVKAITokenBudgetManager, IDi
                 AddRefundCreditLocked(scopeId, reservation.ReservedTokens, GetMaxTpm());
             }
         }
-
-        return Task.FromResult(VKResult.Success());
     }
 
     public void Dispose()
@@ -234,7 +261,52 @@ internal sealed class DefaultAITokenBudgetManager : IVKAITokenBudgetManager, IDi
 
             _limiters.Clear();
             _refundCredits.Clear();
+            _debtTokens.Clear();
             _reservations.Clear();
+        }
+    }
+
+    private void AddDebtLocked(string scopeId, int amount, int maxTpm)
+    {
+        if (amount <= 0)
+        {
+            return;
+        }
+
+        if (!_debtTokens.ContainsKey(scopeId) && _debtTokens.Count >= MaxTrackedKeys)
+        {
+            foreach (var key in _debtTokens.Keys)
+            {
+                if (_debtTokens.TryRemove(key, out _))
+                {
+                    break;
+                }
+            }
+        }
+
+        long current = _debtTokens.GetValueOrDefault(scopeId);
+        long updated = Math.Min(maxTpm, current + amount);
+        if (updated > 0)
+        {
+            _debtTokens[scopeId] = updated;
+        }
+    }
+
+    private void SubtractDebtLocked(string scopeId, long paidAmount)
+    {
+        if (paidAmount <= 0 || !_debtTokens.TryGetValue(scopeId, out long current))
+        {
+            return;
+        }
+
+        long remaining = current - paidAmount;
+        if (remaining <= 0)
+        {
+            _debtTokens.TryRemove(scopeId, out _);
+        }
+        else
+        {
+            _debtTokens[scopeId] = remaining;
         }
     }
 

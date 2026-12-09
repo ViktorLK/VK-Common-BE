@@ -21,10 +21,6 @@ internal sealed partial class QuotaFeature
 
     static partial void ValidateFeatureCustom(VKQuotaOptions options, System.Collections.Generic.List<string> failures)
     {
-        if (options.DefaultCircuitBreakerThreshold <= 0)
-        {
-            failures.Add("DefaultCircuitBreakerThreshold must be greater than zero.");
-        }
         if (options.DefaultMaxConcurrency <= 0)
         {
             failures.Add("DefaultMaxConcurrency must be greater than zero.");
