@@ -16,7 +16,7 @@ VK.Blocks 全モジュールの未完了・保留タスク一覧です。優先�
 | [#086](./Authorization/pbi-086-audit-log-integration.md) | 🔴 P1 | 3 pts | ✅ | `Authorization` | `todo` | Audit Log Integration |
 | [#116](./Labs/pbi-116-[pwp]-signalr-real-time-integration.md) | 🔴 P1 | - | — | `Labs` | `todo` | [PWP] SignalR Real-time Integration |
 
-## 🏗️ Core (10)
+## 🏗️ Core (12)
 
 | ID | Priority | Points | Ready | Category | Status | Title | Sprint |
 |:---:|:---:|:---:|:---:|:---:|:---:|---|:---:|
@@ -27,6 +27,8 @@ VK.Blocks 全モジュールの未完了・保留タスク一覧です。優先�
 | [#019](./Core/pbi-019-di-options-registration-concurrency-and-thread-safety-hardening.md) | 🟡 P2 | - | — | `debt` | `todo` | DI Options Registration Concurrency and Thread-Safety Hardening | - |
 | [#020](./Core/pbi-020-roll-out-standardized-entry-filtering-and-pipeline-framework-to-downstream-ai-blocks.md) | 🟡 P2 | - | — | `debt` | `todo` | Roll out Standardized Entry Filtering and Pipeline Framework to Downstream AI Blocks | - |
 | [#023](./Core/pbi-023-full-native-aot-compilation-readiness-and-trimming-audit.md) | 🟡 P2 | - | — | `debt` | `todo` | Full Native AOT Compilation Readiness and Trimming Audit | - |
+| [#147](./Core/pbi-147-standardize-addvkblock-default-vs-opt-in-feature-registration-and-intellisense-discoverability.md) | 🟡 P2 | 5 pts | ✅ | `story` | `todo` | Standardize AddVKBlock Default vs Opt-In Feature Registration and IntelliSense Discoverability | - |
+| [#148](./Core/pbi-148-audit-consolidate-and-supplement-all-architecture-decision-records-adrs.md) | 🟡 P2 | 8 pts | ✅ | `story` | `todo` | Audit, Consolidate, and Supplement All Architecture Decision Records (ADRs) | - |
 | [#021](./Core/pbi-021-expand-frozencollections-across-static-metadata-caches.md) | 🔵 P3 | - | — | `debt` | `icebox` | Expand FrozenCollections Across Static Metadata Caches | - |
 | [#022](./Core/pbi-022-explore-c-12-interceptors-for-compile-time-di-registration-verification.md) | 🔵 P3 | - | — | `debt` | `icebox` | Explore C# 12 Interceptors for Compile-Time DI Registration Verification | - |
 | [#024](./Core/pbi-024-code-quality-alignment-vkerrortype-order-and-pagination-types-consolidation.md) | 🔵 P3 | 3 pts | ✅ | `debt` | `icebox` | Code Quality Alignment: VKErrorType Order and Pagination Types Consolidation | - |
@@ -47,6 +49,12 @@ VK.Blocks 全モジュールの未完了・保留タスク一覧です。優先�
 | ID | Priority | Points | Ready | Category | Status | Title | Sprint |
 |:---:|:---:|:---:|:---:|:---:|:---:|---|:---:|
 | [#062](./AI.Cognitive/pbi-062-integrate-real-intent-routing-in-defaultreasoningpipelinestage.md) | 🟡 P2 | - | — | `debt` | `icebox` | Integrate real intent routing in DefaultReasoningPipelineStage | - |
+
+## 📋 AI.Cortex (1)
+
+| ID | Priority | Points | Ready | Category | Status | Title | Sprint |
+|:---:|:---:|:---:|:---:|:---:|:---:|---|:---:|
+| [#149](./AI.Cortex/pbi-149-add-in-process-integration-tests-and-live-wire-smoke-for-adr-027-two-speed-intent-decisions-pipeline.md) | 🟡 P2 | 5 pts | ✅ | `task` | `todo` | Add In-Process Integration Tests and Live Wire Smoke for ADR-027 Two-Speed Intent & Decisions Pipeline | - |
 
 ## 📋 AI.Efferent (5)
 
@@ -175,11 +183,12 @@ VK.Blocks 全モジュールの未完了・保留タスク一覧です。優先�
 |:---:|:---:|:---:|:---:|:---:|:---:|---|:---:|
 | [#106](./Security/pbi-106-sensitive-data-masking-in-logs.md) | 🔴 P1 | 3 pts | ✅ | `debt` | `todo` | Sensitive Data Masking in Logs | S-2026-44 |
 
-## 🛠️ Tools (1)
+## 🛠️ Tools (2)
 
 | ID | Priority | Points | Ready | Category | Status | Title | Sprint |
 |:---:|:---:|:---:|:---:|:---:|:---:|---|:---:|
 | [#111](./Tools/pbi-111-support-opt-in-compiled-queries-generation-in-[vkpersistentity]-source-generator.md) | 🟡 P2 | - | — | `debt` | `todo` | Support Opt-In Compiled Queries Generation in [VKPersistEntity] Source Generator | - |
+| [#150](./Tools/pbi-150-migrate-legacy-testbuildingblocks-projects-to-option-a-category-layout-unittests-integrationtests-livesmoketests-evaltests.md) | 🟡 P2 | 5 pts | ✅ | `debt` | `todo` | Migrate legacy test/BuildingBlocks projects to Option A category layout (UnitTests / IntegrationTests / LiveSmokeTests / EvalTests) | - |
 
 ## ✨ Validation (5)
 

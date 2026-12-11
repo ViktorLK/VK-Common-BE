@@ -40,6 +40,11 @@ public sealed record VKAIMEAIProviderSettings
     public string? ImageModelId { get; init; }
 
     /// <summary>
+    /// The default model ID for native Decisions API evaluation.
+    /// </summary>
+    public string? DecisionModelId { get; init; }
+
+    /// <summary>
     /// API Key for the provider (if required).
     /// </summary>
     public VKSensitiveString? ApiKey { get; init; }

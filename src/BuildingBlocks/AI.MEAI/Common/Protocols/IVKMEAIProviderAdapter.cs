@@ -2,6 +2,8 @@
 
 using System;
 using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Extensions.AI;
 using VK.Blocks.Core;
 
@@ -64,4 +66,16 @@ public interface IVKMEAIProviderAdapter
     /// Returns <see langword="null"/> when no vendor-specific rewrite is needed (<c>OWN-PROVIDER-TRANSLATION</c>).
     /// </summary>
     string? TranslateResponseSchema(string rawJsonSchema) => null;
+
+    /// <summary>
+    /// Evaluates a native Decisions batch request against this provider's HTTP endpoint.
+    /// Returns <see cref="VKAIErrors.DecisionsNotSupported"/> by default for providers without native Decisions support.
+    /// </summary>
+    ValueTask<VKResult<VKDecisionResponse>> EvaluateDecisionsAsync(
+        VKAIMEAIProviderSettings options,
+        HttpClient httpClient,
+        VKDecisionRequest request,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken = default)
+        => ValueTask.FromResult(VKResult.Failure<VKDecisionResponse>(VKAIErrors.DecisionsNotSupported));
 }

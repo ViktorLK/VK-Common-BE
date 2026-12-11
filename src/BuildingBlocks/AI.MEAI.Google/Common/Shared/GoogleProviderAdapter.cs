@@ -6,6 +6,8 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Extensions.AI;
 using Mscc.GenerativeAI;
 using Mscc.GenerativeAI.Microsoft;
@@ -52,6 +54,14 @@ internal sealed class GoogleProviderAdapter : IVKMEAIProviderAdapter
 
     public IImageGenerator CreateImageGenerator(VKAIMEAIProviderSettings options, HttpClient httpClient)
         => throw new NotSupportedException("Google image generation is not yet supported via Microsoft.Extensions.AI. Use OpenAI or AzureOpenAI.");
+
+    public ValueTask<VKResult<VKDecisionResponse>> EvaluateDecisionsAsync(
+        VKAIMEAIProviderSettings options,
+        HttpClient httpClient,
+        VKDecisionRequest request,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken = default)
+        => GoogleDecisionClient.EvaluateAsync(options, httpClient, request, timeProvider, cancellationToken);
 
     public int? TryExtractHttpStatusCode(Exception exception) => exception switch
     {
@@ -136,7 +146,7 @@ internal sealed class GoogleProviderAdapter : IVKMEAIProviderAdapter
             requestOptions: requestOptions);
     }
 
-    private static VKError MapStatusCode(int statusCode, string message, TimeSpan? retryAfter)
+    internal static VKError MapStatusCode(int statusCode, string message, TimeSpan? retryAfter)
     {
         return statusCode switch
         {
@@ -204,7 +214,7 @@ internal sealed class GoogleProviderAdapter : IVKMEAIProviderAdapter
         return $"{trimmed.TrimEnd('/')}/{{version}}/{{model}}:{{method}}";
     }
 
-    private static TimeSpan? ExtractRetryAfter(
+    internal static TimeSpan? ExtractRetryAfter(
         RetryConditionHeaderValue? retryAfter,
         string? rawRetryAfterMs,
         TimeProvider timeProvider)
@@ -237,7 +247,7 @@ internal sealed class GoogleProviderAdapter : IVKMEAIProviderAdapter
         return null;
     }
 
-    private static TimeSpan? ExtractRetryAfter(HttpResponseHeaders? headers, TimeProvider timeProvider)
+    internal static TimeSpan? ExtractRetryAfter(HttpResponseHeaders? headers, TimeProvider timeProvider)
     {
         if (headers is null)
         {
