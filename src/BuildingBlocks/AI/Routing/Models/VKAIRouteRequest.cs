@@ -22,6 +22,11 @@ public sealed record VKAIRouteRequest
     public bool RequiresStructuredOutput { get; init; }
 
     /// <summary>
+    /// Gets a value indicating whether the invocation requires native Decisions API support.
+    /// </summary>
+    public bool RequiresDecisions { get; init; }
+
+    /// <summary>
     /// Gets the estimated context token count for the request.
     /// </summary>
     public int? EstimatedContextTokens { get; init; }

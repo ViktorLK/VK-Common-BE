@@ -35,7 +35,7 @@ internal sealed class DefaultAIProviderPool : IVKAIProviderPool
                 Name = $"Static-{staticOpt.Provider}",
                 Provider = staticOpt.Provider ?? VKAIProviderType.OpenAI,
                 ModelId = staticOpt.ModelId ?? VKAIModelIds.OpenAI.Gpt6Luna,
-                Endpoint = staticOpt.Endpoint
+                Endpoint = staticOpt.Metadata.TryGetValue("Endpoint", out var endpoint) ? endpoint : null
             };
             list.Add(conn);
         }

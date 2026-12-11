@@ -8,15 +8,15 @@
 
 | Total Tracked | Active Backlogs | In Progress (`doing`) | Completed (`done`) |
 |:---:|:---:|:---:|:---:|
-| **144** | **88** | **0** | **47** |
+| **150** | **91** | **0** | **47** |
 
 ## 🔥 Quick Focus Queue (Latest Active Items)
 
 - `P1` **[#055](./AI/pbi-055-industrialize-token-counter-implementation.md)**: Industrialize Token Counter Implementation (`AI`)
 - `P1` **[#074](./AI/pbi-074-audit-and-fix-feature-toggle-(enabled)-orthogonality.md)**: Audit and Fix Feature Toggle (Enabled) Orthogonality (`AI`)
-- `P1` **[#047](./AI.Eidos/pbi-047-implement-streaming-contract-transformer-and-end-of-stream-sealing.md)**: Implement Streaming Contract Transformer and End-of-Stream Sealing (`AI.Eidos`)
 - `P1` **[#061](./AI.Eidos/pbi-061-integrate-opentelemetry-native-instrumentation-and-metrics-observability.md)**: Integrate OpenTelemetry Native Instrumentation and Metrics Observability (`AI.Eidos`)
-- `P1` **[#050](./AI.Psyche/pbi-050-support-streaming-pipeline-(ivkpsychestreamingpipeline-&-ttft-profiling).md)**: Support Streaming Pipeline & Tapestry (IVKPsycheStreamingPipeline & TTFT Profiling) (`AI.Psyche`)
+- `P1` **[#145](./AI.MEAI.Google/pbi-145-implement-googleschemasanitizer-for-translateresponseschema-in-aimeaigoogle.md)**: Implement GoogleSchemaSanitizer for TranslateResponseSchema in AI.MEAI.Google (`AI.MEAI.Google` (3 pts))
+- `P1` **[#053](./AI.SemanticKernel/pbi-053-full-implementation-of-aisk-retrieval-engine.md)**: Full implementation of AISK Retrieval Engine (`AI.SemanticKernel`)
 
 ## 🧭 Navigation
 

@@ -48,6 +48,8 @@ internal sealed class DefaultAIFailurePolicy : IVKAIFailurePolicy
                 UnpinAffinity: false);
         }
 
+        bool canUnpin = !outcome.FirstChunkCommitted;
+
         if (outcome.HttpStatusCode == 429 || outcome.FailureKind == VKAIFailureKind.RateLimited)
         {
             bool canSwitch = !outcome.FirstChunkCommitted
@@ -58,7 +60,7 @@ internal sealed class DefaultAIFailurePolicy : IVKAIFailurePolicy
                 canSwitch ? VKAIFailureAction.Switch : VKAIFailureAction.Stop,
                 VKAIHealthAction.RecordCooldown,
                 IsSwitchable: canSwitch,
-                UnpinAffinity: true);
+                UnpinAffinity: canUnpin);
         }
 
         if (outcome.HttpStatusCode is 401 or 403 || outcome.FailureKind == VKAIFailureKind.AuthFailed)
@@ -71,7 +73,7 @@ internal sealed class DefaultAIFailurePolicy : IVKAIFailurePolicy
                 canSwitch ? VKAIFailureAction.DisableConnection : VKAIFailureAction.Stop,
                 VKAIHealthAction.Isolate,
                 IsSwitchable: canSwitch,
-                UnpinAffinity: true);
+                UnpinAffinity: canUnpin);
         }
 
         if (outcome.HttpStatusCode == 400 || outcome.FailureKind is VKAIFailureKind.BadRequest or VKAIFailureKind.ContentRejected)
@@ -93,20 +95,16 @@ internal sealed class DefaultAIFailurePolicy : IVKAIFailurePolicy
                 stop ? VKAIFailureAction.Stop : VKAIFailureAction.Switch,
                 VKAIHealthAction.RecordFailure,
                 IsSwitchable: !stop,
-                UnpinAffinity: true);
+                UnpinAffinity: canUnpin);
         }
 
         if (outcome.HttpStatusCode == 408 || outcome.FailureKind is VKAIFailureKind.Timeout or VKAIFailureKind.StreamInterrupted)
         {
-            bool stop = outcome.FirstChunkCommitted
-                || outcome.HasToolSideEffects
-                || outcome.FailureDisposition is VKAIFailureDisposition.OutcomeUnknown or VKAIFailureDisposition.TerminalRejected;
-
             return new VKAIFailureDirective(
-                stop ? VKAIFailureAction.Stop : VKAIFailureAction.Switch,
+                VKAIFailureAction.Stop,
                 VKAIHealthAction.RecordFailure,
-                IsSwitchable: !stop,
-                UnpinAffinity: true);
+                IsSwitchable: false,
+                UnpinAffinity: canUnpin);
         }
 
         if (outcome.HttpStatusCode is >= 400 and < 500)

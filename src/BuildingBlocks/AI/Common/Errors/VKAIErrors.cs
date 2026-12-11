@@ -231,4 +231,14 @@ public static class VKAIErrors
     /// Error returned when structured output processing is disabled by configuration.
     /// </summary>
     public static readonly VKError StructuredOutputDisabled = VKError.Failure("AI.StructuredOutput.Disabled", "Structured output processing is disabled by configuration.");
+
+    /// <summary>
+    /// Error returned when native Decisions evaluation is requested without a registered Decisions engine.
+    /// </summary>
+    public static readonly VKError DecisionsNotConfigured = VKError.Failure("AI.Decisions.NotConfigured", "Native Decisions evaluation was requested, but no Decisions engine provider is registered. Register AddVKAIMEAIBlock() with Decisions enabled or a custom IVKDecisionEngine implementation.");
+
+    /// <summary>
+    /// Error returned when the resolved model or provider adapter does not support native Decisions evaluation.
+    /// </summary>
+    public static readonly VKError DecisionsNotSupported = VKError.Validation("AI.Decisions.NotSupported", "The target model or provider adapter does not support native Decisions evaluation.");
 }

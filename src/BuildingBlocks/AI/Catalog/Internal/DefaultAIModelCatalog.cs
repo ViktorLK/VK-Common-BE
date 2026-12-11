@@ -19,7 +19,7 @@ internal sealed class DefaultAIModelCatalog : IVKAIModelCatalog
         Register(new VKAIModelMetadata { Provider = VKAIProviderType.OpenAI, ModelId = VKAIModelIds.OpenAI.Gpt6Astra, ContextWindowSize = 1048576, MaxOutputTokens = 131072, SupportsStreaming = true, SupportsTools = true, SupportsStructuredOutput = true, SupportsReasoning = true });
         Register(new VKAIModelMetadata { Provider = VKAIProviderType.OpenAI, ModelId = VKAIModelIds.OpenAI.Gpt61Sol, ContextWindowSize = 1048576, MaxOutputTokens = 131072, SupportsStreaming = true, SupportsTools = true, SupportsStructuredOutput = true, SupportsReasoning = true });
         Register(new VKAIModelMetadata { Provider = VKAIProviderType.OpenAI, ModelId = VKAIModelIds.OpenAI.Gpt6Sol, ContextWindowSize = 1048576, MaxOutputTokens = 131072, SupportsStreaming = true, SupportsTools = true, SupportsStructuredOutput = true, SupportsReasoning = true });
-        Register(new VKAIModelMetadata { Provider = VKAIProviderType.OpenAI, ModelId = VKAIModelIds.OpenAI.Gpt6Luna, ContextWindowSize = 1048576, MaxOutputTokens = 131072, SupportsStreaming = true, SupportsTools = true, SupportsStructuredOutput = true, SupportsReasoning = true });
+        Register(new VKAIModelMetadata { Provider = VKAIProviderType.OpenAI, ModelId = VKAIModelIds.OpenAI.Gpt6Luna, ContextWindowSize = 1048576, MaxOutputTokens = 131072, SupportsStreaming = true, SupportsTools = true, SupportsStructuredOutput = true, SupportsReasoning = true, SupportsDecisions = true });
 
         // 2. Anthropic (using VKAIModelIds.Anthropic)
         Register(new VKAIModelMetadata { Provider = VKAIProviderType.Anthropic, ModelId = VKAIModelIds.Anthropic.ClaudeFable52, ContextWindowSize = 1048576, MaxOutputTokens = 131072, SupportsStreaming = true, SupportsTools = true, SupportsStructuredOutput = true, SupportsReasoning = true });
@@ -30,6 +30,7 @@ internal sealed class DefaultAIModelCatalog : IVKAIModelCatalog
         // 3. Google Gemini (using VKAIModelIds.Google)
         Register(new VKAIModelMetadata { Provider = VKAIProviderType.Google, ModelId = VKAIModelIds.Google.Gemini4Argon, ContextWindowSize = 1048576, MaxOutputTokens = 65536, SupportsStreaming = true, SupportsTools = true, SupportsStructuredOutput = true, SupportsReasoning = true });
         Register(new VKAIModelMetadata { Provider = VKAIProviderType.Google, ModelId = VKAIModelIds.Google.Gemini38Flash, ContextWindowSize = 1048576, MaxOutputTokens = 65536, SupportsStreaming = true, SupportsTools = true, SupportsStructuredOutput = true, SupportsReasoning = true, ReasoningEffortLevels = ["low", "medium", "high"] });
+        Register(new VKAIModelMetadata { Provider = VKAIProviderType.Google, ModelId = VKAIModelIds.Google.GeminiDecision1, ContextWindowSize = 32768, MaxOutputTokens = 0, SupportsStreaming = false, SupportsTools = false, SupportsStructuredOutput = false, SupportsReasoning = false, SupportsDecisions = true });
 
         // 4. xAI (using VKAIModelIds.XAI)
         Register(new VKAIModelMetadata { Provider = VKAIProviderType.XAI, ModelId = VKAIModelIds.XAI.Grok47, ContextWindowSize = 500000, MaxOutputTokens = 65536, SupportsStreaming = true, SupportsTools = true, SupportsStructuredOutput = true, SupportsReasoning = true });
@@ -93,6 +94,7 @@ internal sealed class DefaultAIModelCatalog : IVKAIModelCatalog
         StreamingCapability = VKModelCapabilityState.Unknown,
         StructuredOutputCapability = VKModelCapabilityState.Unknown,
         ToolsCapability = VKModelCapabilityState.Unknown,
-        ReasoningCapability = VKModelCapabilityState.Unknown
+        ReasoningCapability = VKModelCapabilityState.Unknown,
+        DecisionsCapability = VKModelCapabilityState.Unknown
     };
 }

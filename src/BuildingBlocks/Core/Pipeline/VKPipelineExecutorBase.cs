@@ -75,13 +75,11 @@ public abstract class VKPipelineExecutorBase<TContext, TResponse> : IVKPipelineE
     /// </summary>
     protected abstract VKResult GetAbortResult(TContext context);
 
-    /// <inheritdoc />
-    public virtual async Task<VKResult<TResponse>> ExecuteAsync(TContext context, CancellationToken cancellationToken = default)
-    {
-        VKGuard.NotNull(context);
-
-        // 1. Run BEFORE components (Phase == Before or None)
-        var beforeResult = await VKPipelineRunner.ExecuteChunksAsync(
+    /// <summary>
+    /// Executes all Before-phase (and unspecified-phase) pipeline components.
+    /// </summary>
+    protected Task<VKResult> ExecuteBeforeStagesAsync(TContext context, CancellationToken cancellationToken = default)
+        => VKPipelineRunner.ExecuteChunksAsync(
             _beforeChunks,
             context,
             CheckAborted,
@@ -89,7 +87,29 @@ public abstract class VKPipelineExecutorBase<TContext, TResponse> : IVKPipelineE
             CheckCompleted,
             c => c.Schedule.IsParallel,
             ExecuteComponentAsync,
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken);
+
+    /// <summary>
+    /// Executes all After-phase pipeline components.
+    /// </summary>
+    protected Task<VKResult> ExecuteAfterStagesAsync(TContext context, CancellationToken cancellationToken = default)
+        => VKPipelineRunner.ExecuteChunksAsync(
+            _afterChunks,
+            context,
+            CheckAborted,
+            GetAbortResult,
+            CheckCompleted,
+            c => c.Schedule.IsParallel,
+            ExecuteComponentAsync,
+            cancellationToken);
+
+    /// <inheritdoc />
+    public virtual async Task<VKResult<TResponse>> ExecuteAsync(TContext context, CancellationToken cancellationToken = default)
+    {
+        VKGuard.NotNull(context);
+
+        // 1. Run BEFORE components (Phase == Before or None)
+        var beforeResult = await ExecuteBeforeStagesAsync(context, cancellationToken).ConfigureAwait(false);
 
         if (beforeResult.IsFailure)
         {
@@ -126,15 +146,7 @@ public abstract class VKPipelineExecutorBase<TContext, TResponse> : IVKPipelineE
         }
 
         // 3. Run AFTER components (Phase == After)
-        var afterResult = await VKPipelineRunner.ExecuteChunksAsync(
-            _afterChunks,
-            context,
-            CheckAborted,
-            GetAbortResult,
-            CheckCompleted,
-            c => c.Schedule.IsParallel,
-            ExecuteComponentAsync,
-            cancellationToken).ConfigureAwait(false);
+        var afterResult = await ExecuteAfterStagesAsync(context, cancellationToken).ConfigureAwait(false);
 
         if (afterResult.IsFailure)
         {

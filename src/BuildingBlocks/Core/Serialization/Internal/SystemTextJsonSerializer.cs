@@ -1,9 +1,6 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
-using System.Text.Encodings.Web;
 using System.Text.Json;
-using System.Text.Json.Serialization;
-using System.Text.Unicode;
 
 namespace VK.Blocks.Core.Serialization.Internal;
 
@@ -13,15 +10,7 @@ namespace VK.Blocks.Core.Serialization.Internal;
 [SuppressMessage("VK.Determinism", "VK0004", Justification = "Default IVKJsonSerializer implementation wraps System.Text.Json.JsonSerializer.")] // [CS.06]
 internal sealed class SystemTextJsonSerializer : IVKJsonSerializer
 {
-    private static readonly JsonSerializerOptions _defaultOptions = new()
-    {
-        Encoder = JavaScriptEncoder.Create(UnicodeRanges.All),
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        DictionaryKeyPolicy = JsonNamingPolicy.CamelCase,
-        PropertyNameCaseInsensitive = true,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
-    };
+    private static readonly JsonSerializerOptions _defaultOptions = VKJsonSerializerDefaults.CreateOptions();
 
     /// <inheritdoc />
     public string Serialize<T>(T value) => JsonSerializer.Serialize(value, _defaultOptions);

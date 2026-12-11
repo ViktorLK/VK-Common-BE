@@ -42,6 +42,7 @@ public static class VKAIModelIds
 
         public const string Gemini38Live = "gemini-3.8-live";
         public const string Gemini38FlashTts = "gemini-3.8-flash-tts";
+        public const string GeminiDecision1 = "gemini-decision-1";
 
         public static class Embedding
         {

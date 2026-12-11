@@ -64,19 +64,7 @@ internal sealed class DefaultAIProviderTracker : IVKAIProviderTracker
     }
 
     public IReadOnlyList<VKAIConnection> GetProvidersOnCooldown()
-    {
-        IReadOnlyList<VKAIConnection>? poolConnections = null;
-        if (_providerPool is not null)
-        {
-            var poolTask = _providerPool.GetAvailablePoolAsync(CancellationToken.None);
-            if (poolTask.IsCompletedSuccessfully && poolTask.Result.IsSuccess)
-            {
-                poolConnections = poolTask.Result.Value;
-            }
-        }
-
-        return BuildCooldownList(poolConnections);
-    }
+        => BuildCooldownList(poolConnections: null);
 
     public async Task<IReadOnlyList<VKAIConnection>> GetProvidersOnCooldownAsync(CancellationToken cancellationToken = default)
     {

@@ -53,6 +53,11 @@ public sealed record VKAIModelMetadata
     public VKModelCapabilityState ReasoningCapability { get; init; } = VKModelCapabilityState.Unknown;
 
     /// <summary>
+    /// Gets the three-state native Decisions API support for the model.
+    /// </summary>
+    public VKModelCapabilityState DecisionsCapability { get; init; } = VKModelCapabilityState.Unknown;
+
+    /// <summary>
     /// Gets whether the model supports streaming responses.
     /// </summary>
     public bool SupportsStreaming
@@ -86,6 +91,15 @@ public sealed record VKAIModelMetadata
     {
         get => ReasoningCapability == VKModelCapabilityState.Supported;
         init => ReasoningCapability = value ? VKModelCapabilityState.Supported : VKModelCapabilityState.Unsupported;
+    }
+
+    /// <summary>
+    /// Gets whether the model supports the native Decisions API.
+    /// </summary>
+    public bool SupportsDecisions
+    {
+        get => DecisionsCapability == VKModelCapabilityState.Supported;
+        init => DecisionsCapability = value ? VKModelCapabilityState.Supported : VKModelCapabilityState.Unsupported;
     }
 
     /// <summary>

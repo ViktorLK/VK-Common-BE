@@ -14,6 +14,9 @@ public sealed partial class VKAISynapseBlock
     // [SG Hook]
     static partial void RegisterBlockCustom(IVKAISynapseBuilder builder)
     {
+        // [BB.08] Ensure IVKAIModelCatalog is provisioned idempotently for routing capability checks.
+        builder.Services.AddVKAIBlock(builder.Configuration).AddVKCatalog();
+
         // [BB.06]
         builder.AddVKAISynapseDefaultFeatures();
     }

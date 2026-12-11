@@ -1,17 +1,22 @@
 ---
-id: "#050"
-legacy_id: "AI.PSYCHE-001"
-category: debt
-parent: null
+id: '#050'
 title: Support Streaming Pipeline & Tapestry (IVKPsycheStreamingPipeline & TTFT Profiling)
 module: AI.Psyche
+category: debt
+parent: 
+legacy_id: AI.PSYCHE-001
 type: debt
 priority: P1
-status: todo
+status: dropped
 sprint: 
+points: 
+rank: 
+started: 
+carry_over_count: 0
+ready: false
 estimate: 
 created: 2026-05-01
-closed: 
+closed: 2026-12-09
 refs:
   rules:
   - BB.01
@@ -33,3 +38,5 @@ Establish the streaming execution pipeline (Streaming Tapestry) in AI.Psyche by 
 - [ ] **Assess if an ADR is required (DL.03)**
 - [ ] Verify changes
 - [ ] Run tests
+
+> **Status Change Note (2026-12-09)**: Basic plain-text streaming (ExecuteStreamingAsync, TTFT profiling, and EchoSave) is already implemented in DefaultPsychePipelineExecutor. Remaining structured-output streaming pipeline work is consolidated into #146.

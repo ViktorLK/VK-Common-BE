@@ -24,6 +24,13 @@ public static partial class VKAISynapseBuilderExtensions
         => OverrideSingleton<IVKAIAffinityPinStore, TStore>(builder);
 
     /// <summary>
+    /// Overrides the default <see cref="IVKAIRoutingPolicy"/> implementation.
+    /// </summary>
+    public static IVKAISynapseBuilder OverrideRoutingPolicy<TPolicy>(this IVKAISynapseBuilder builder)
+        where TPolicy : class, IVKAIRoutingPolicy
+        => OverrideSingleton<IVKAIRoutingPolicy, TPolicy>(builder);
+
+    /// <summary>
     /// Overrides the default <see cref="IVKAICumulativeQuotaStore"/> implementation.
     /// </summary>
     public static IVKAISynapseBuilder OverrideCumulativeQuotaStore<TStore>(this IVKAISynapseBuilder builder)
