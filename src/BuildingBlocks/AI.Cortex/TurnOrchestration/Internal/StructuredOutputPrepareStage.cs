@@ -22,7 +22,7 @@ internal sealed class StructuredOutputPrepareStage(
 
     public bool IsActive => true;
 
-    public VKPipelineSchedule Schedule => new(400, false, null, VKPipelinePhase.Before);
+    public VKPipelineSchedule Schedule => VKCortexPipelineScheduler.Before.StructuredOutputPrepare;
 
     public string TraceName => "psyche.stage.structured_output_prepare";
 

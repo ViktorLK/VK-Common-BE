@@ -18,7 +18,7 @@ internal sealed class StructuredOutputMaterializeMiddleware(
     private readonly IVKStructuredOutputProcessor _structuredOutputProcessor = VKGuard.NotNull(structuredOutputProcessor);
     private readonly ILogger<StructuredOutputMaterializeMiddleware> _logger = VKGuard.NotNull(logger);
 
-    public int MiddlewareOrder => VKPsychePipelineScheduler.Middleware.ResponseMaterialization;
+    public int MiddlewareOrder => VKCortexPipelineScheduler.Middleware.StructuredOutputMaterialize;
 
     public async Task<VKResult> InvokeAsync(
         VKPsycheContext context,

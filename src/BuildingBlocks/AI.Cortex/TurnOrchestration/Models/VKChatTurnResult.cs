@@ -1,12 +1,14 @@
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using VK.Blocks.AI.Psyche;
 
 namespace VK.Blocks.AI.Cortex;
 
 /// <summary>
 /// Execution output payload returned from a Cortex dialogue turn.
-/// Follows AP.01 (sealed record).
+/// Follows AP.01.
 /// </summary>
+[SuppressMessage("VK.Design", "VK0001", Justification = "Base record explicitly inherited by VKChatTurnResult<TDto>.")] // [AP.01]
 public record VKChatTurnResult
 {
     /// <summary>
