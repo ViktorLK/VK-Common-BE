@@ -1,3 +1,4 @@
+using System.Linq;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using VK.Blocks.AI.Guardrails.Privacy.Internal;
@@ -16,6 +17,14 @@ internal sealed partial class PrivacyFeature
     static partial void RegisterFeatureCustom(IServiceCollection services, VKPrivacyOptions options)
     {
         _ = options;
-        services.TryAddSingleton<IVKPrivacyFilter, DefaultPrivacyFilter>();
+        var existing = services.FirstOrDefault(d => d.ServiceType == typeof(IVKPrivacyFilter));
+        if (existing?.ImplementationType == typeof(NoOpPrivacyFilter))
+        {
+            services.Replace(ServiceDescriptor.Singleton<IVKPrivacyFilter, DefaultPrivacyFilter>());
+        }
+        else
+        {
+            services.TryAddSingleton<IVKPrivacyFilter, DefaultPrivacyFilter>();
+        }
     }
 }

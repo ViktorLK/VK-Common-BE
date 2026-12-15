@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using VK.Blocks.AI.Decisions.Internal;
+using VK.Blocks.AI.Guardrails.Privacy.Internal;
 using VK.Blocks.AI.StructuredOutput.Internal;
 using VK.Blocks.Core;
 
@@ -15,7 +16,7 @@ public sealed partial class VKAIBlock
     {
         builder.Services.TryAddSingleton<IVKStructuredOutputProcessor, NoOpStructuredOutputProcessor>();
         builder.Services.TryAddSingleton<IVKDecisionEngine, NoOpDecisionEngine>();
-        builder.Services.TryAddSingleton<IVKDecisionEngine, NoOpDecisionEngine>();
+        builder.Services.TryAddSingleton<IVKPrivacyFilter, NoOpPrivacyFilter>();
     }
 
     // [SG Hook]

@@ -26,8 +26,7 @@ public sealed partial class VKAIMEAIBlock
     {
         var services = builder.Services;
 
-        // 0. Register VK.Blocks.Resilience for named transport pipelines (OWN-TRANSPORT-RESILIENCE, MEA-06)
-        services.AddVKResilienceBlock(builder.Configuration);
+        // 0. Startup validator for MEAI options & chain settings
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<VKAIMEAIOptions>, MEAIStartupValidator>());
 
         // 1. TimeProvider singleton default (CS.06)
@@ -39,9 +38,6 @@ public sealed partial class VKAIMEAIBlock
         {
             ConfigureResilientHttpClient(services, VKAIMEAIDiagnosticsConstants.GetHttpClientName(providerType), providerType);
         }
-
-        // 3. Register all default capability slices via their respective [VKFeature] hubs (BB.06)
-        builder.AddVKAIMEAIDefaultFeatures();
     }
 
     internal static void EnsureChatClientRegistered(IServiceCollection services)

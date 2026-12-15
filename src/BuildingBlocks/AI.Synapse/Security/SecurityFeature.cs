@@ -20,7 +20,9 @@ internal sealed partial class SecurityFeature
     // [SG Hook]
     static partial void ValidateFeatureCustom(VKSecurityOptions options, System.Collections.Generic.List<string> failures)
     {
-        _ = options;
-        _ = failures;
+        if (string.IsNullOrWhiteSpace(options.PlatformCredentialPrefix))
+        {
+            failures.Add("PlatformCredentialPrefix must not be empty or whitespace.");
+        }
     }
 }

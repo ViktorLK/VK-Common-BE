@@ -65,7 +65,7 @@ AI 系 BuildingBlocks における **能力 (Capability) → 唯一の所有モ�
 | OWN-CALL-IDEMPOTENCY | 論理モデル呼び出し単位の冪等性 | AI.MEAI | Confirmed | ターン保存の冪等性は OWN-TURN-IDEMPOTENCY |
 | OWN-TOOL-LOOP | 1 回のモデル呼び出し内における、モデル要求ツールの実行ループ | AI.MEAI | Confirmed | 直接呼び出し時のみ実行。AI.AgentFramework 実行時は単一所有ゲートによりバイパス（OWN-AGENT-RUN が所有） |
 | OWN-TOOL-FILTER | ツール呼び出し前後のフィルタリングと監査の実行点 | AI.MEAI | Confirmed | 契約は OWN-TOOL-CONTRACT |
-| OWN-OUTPUT-EFFECTS | 最終構造化出力に宣言された効果（ドメインイベント・状態変化）の適用 | AI.Efferent | Confirmed | `IVKOutputEffectHandler` による型付き明示ハンドリング（ドメインプロパティの自動リフレクション禁止） |
+| OWN-OUTPUT-EFFECTS | 最終構造化出力に宣言された効果（ドメインイベント・状態変化）の適用 | AI.Cortex | Confirmed | `IVKOutputEffectHandler` による型付き明示ハンドリング（ドメインプロパティの自動リフレクション禁止） |
 
 ### Policy & State
 
@@ -93,20 +93,20 @@ AI 系 BuildingBlocks における **能力 (Capability) → 唯一の所有モ�
 
 | ID | Capability | Owner | Status | Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| OWN-INGRESS-NORMALIZE | 外部信号（テキスト・音声・知覚・イベント）の正規化 | AI.Afferent | Confirmed | |
-| OWN-INPUT-GUARD | ユーザー生入力のガードレール（プロンプト組み立て前） | AI.Afferent | Confirmed | 検出器契約は AI で共有；PII マスク既定は無効（明示的オプトイン） |
+| OWN-INGRESS-NORMALIZE | 外部信号（テキスト・音声・知覚・イベント）の正規化 | AI.Cortex | Confirmed | |
+| OWN-INPUT-GUARD | ユーザー生入力のガードレール（プロンプト組み立て前） | AI.Cortex | Confirmed | 検出器契約は AI で共有；PII マスク既定は無効（明示的オプトイン） |
 | OWN-OUTBOUND-GUARD | 組み立て済み送信リクエスト（RAG・記憶・ツール結果含む）のガードレール | AI.MEAI | Confirmed | 全入力が揃う最後の単一地点であるため MEAI。検出器契約は AI で共有 |
-| OWN-EGRESS-GUARD | モデル出力のガードレール（モデレーション・漏洩防止） | AI.Efferent | Confirmed | |
-| OWN-EGRESS-STREAM | 出力ストリームの整形・チャンク化・割り込み | AI.Efferent | Confirmed | |
-| OWN-EXPRESSION | マルチモーダル表現（音声合成・韻律・ビゼーム） | AI.Efferent | Confirmed | |
-| OWN-DELIVERY-WATERMARK | 実配信位置の追跡と報告 | AI.Efferent | Confirmed | EgressText ペーシング・チャンク配信位置追跡を所有 |
-| OWN-COMPLIANCE-MARK | AI 透かしと規制上の開示文 | AI.Efferent | Confirmed | |
+| OWN-EGRESS-GUARD | モデル出力のガードレール（モデレーション・漏洩防止） | AI.Cortex | Confirmed | |
+| OWN-EGRESS-STREAM | 出力ストリームの整形・チャンク化・割り込み | AI.Cortex | Confirmed | |
+| OWN-EXPRESSION | マルチモーダル表現（音声合成・韻律・ビゼーム） | AI.Cortex | Confirmed | |
+| OWN-DELIVERY-WATERMARK | 実配信位置の追跡と報告 | AI.Cortex | Confirmed | EfferentText ペーシング・チャンク配信位置追跡を所有 |
+| OWN-COMPLIANCE-MARK | AI 透かしと規制上の開示文 | AI.Cortex | Confirmed | |
 
 ### Limits & Budgets
 
 | ID | Capability | Owner | Status | Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| OWN-INPUT-SIZE | ユーザー入力の最大長制限 | AI.Afferent | Confirmed | 文字数上限（プロトークン計算の事前防御）＋トークン予算超過検知 |
+| OWN-INPUT-SIZE | ユーザー入力の最大長制限 | AI.Cortex | Confirmed | 文字数上限（プロトークン計算の事前防御）＋トークン予算超過検知 |
 | OWN-PROMPT-BUDGET | 組み立て済みプロンプトのコンテキストウィンドウ収容（裁断） | AI.Psyche | Confirmed | 知識候補側は OWN-KNOWLEDGE-BUDGET。旧: Weaving と Corpus の共同記述を分割 |
 | OWN-KNOWLEDGE-BUDGET | 知識候補のトークン予算フィルタ | AI.Corpus | Confirmed | OWN-PROMPT-BUDGET から分離 |
 | OWN-REQUEST-CAP | 単一モデルリクエストのハード上限（超過時は型付きエラー） | AI.MEAI | Confirmed | サイレント切詰め禁止 |
@@ -160,7 +160,9 @@ AI 系 BuildingBlocks における **能力 (Capability) → 唯一の所有モ�
 
 | ID | Capability | Owner | Status | Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| OWN-INTENT-CLASSIFY | 意図分類 | AI.Cognitive | Provisional | AI.Cognitive の manifest は空; Ref: Synapse §11 |
+| OWN-INTENT-CLASSIFY | 単一ターンの意味的意図分診・応答ゲーティング・検索クエリ書換え | AI.Cortex | Confirmed | Ref: ADR-026, Synapse §11; 決定論的ルール検知は AI.Afferent、接続ヘルス・サーキットは AI.Synapse が所有 |
+| OWN-ATTENTION-ARBITRATION | 多源コンテキスト候補の意味的顕著性フィルタリングと競合抑制 | AI.Cortex | Confirmed | Ref: ADR-026; 機械的トークン予算裁断（OWN-PROMPT-BUDGET / OWN-KNOWLEDGE-BUDGET）から分離 |
+| OWN-PRAGMATIC-APPRAISAL | 単一ターンの語用論的含意・未明言意図（Theory of Mind）評価 | AI.Cortex | Provisional | Ref: ADR-026; 永続的な感情・関係性状態機械は AI.Somatic / Host が所有 |
 
 ### Orchestration & Host Boundary
 
@@ -193,20 +195,21 @@ manifest の `## 5. Invariants` で使用する ID 接頭辞。L3 ルール接�
 | MEG    | AI.MEAI.Google    |
 | MEL    | AI.MEAI.Ollama    |
 | MEO    | AI.MEAI.OpenAI    |
-| PSE    | AI.Psyche.EFCore  |
 | PSY    | AI.Psyche         |
+| PSE    | AI.Psyche.EFCore  |
 | SYN    | AI.Synapse        |
+| SYE    | AI.Synapse.EFCore |
 
 `VectorStore` / `VectorIngest` / `VectorSearch` の接頭辞は各 manifest 作成時に追加します。
 
 ## 対象外・未登録モジュール
 
 - **対象外（保留）**: `AI.Somatic`、`AI.Adapt`、`AI.Praxis`。所有行は登録しない（旧 `OWN-TOOL-DECIDE` は削除）。方針確定後に行を追加する。`PRX` 接頭辞のみ既存 manifest 互換のため残す。
+- **統合・廃止予定**: `AI.Cognitive`（ADR-026 により単一ターン認知能力を `AI.Cortex` へ統合し撤去予定。アセンブリ撤去まで `COG` 接頭辞を互換保持）。
 - **未登録**: 既存 manifest が参照しているが本表の対象外または未作成のモジュール: `AI.Probe`。所有範囲が確定次第、行を追加してください。
 - **AI 外の共有ライブラリ**（所有行なし）: `Resilience`（リトライ・サーキット等の機構。ポリシー所有は Resilience Layering 参照）、`VK.Blocks.Workflow`（ライブラリ横断の長時間トランザクション。`OWN-AGENT-WORKFLOW` との境界は未確定）。
 
 ## 未解決事項
 
 1. `OWN-AUDIT-PERSISTENCE` の Port 定義モジュール。
-2. `AI.Cognitive` の manifest 作成（`OWN-INTENT-CLASSIFY`）。
-3. `AI.MEAI.{OpenAI|Google|Ollama}` 薄サブパッケージの物理分割および `AI.Cortex` 残存 `LoopOrchestration` 撤去の実装適用。
+2. `AI.MEAI.{OpenAI|Google|Ollama}` 薄サブパッケージの物理分割および `AI.Cortex` 残存 `LoopOrchestration` 撤去の実装適用。

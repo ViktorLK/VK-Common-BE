@@ -19,8 +19,6 @@ namespace VK.Blocks.AI.MEAI.Google.Common.Shared;
 /// </summary>
 internal static class GoogleDecisionClient
 {
-    private const string DefaultBaseEndpoint = "https://generativelanguage.googleapis.com";
-    private const string DecisionsPath = "/v1beta/decisions";
 
     internal static async ValueTask<VKResult<VKDecisionResponse>> EvaluateAsync(
         VKAIMEAIProviderSettings options,
@@ -79,7 +77,7 @@ internal static class GoogleDecisionClient
     private static Uri BuildEndpointUri(string? configuredEndpoint)
     {
         string baseUrl = string.IsNullOrWhiteSpace(configuredEndpoint)
-            ? DefaultBaseEndpoint
+            ? GoogleProviderConstants.DefaultBaseEndpoint
             : configuredEndpoint.Trim().TrimEnd('/');
 
         if (baseUrl.EndsWith("/v1beta", StringComparison.OrdinalIgnoreCase) ||
@@ -88,7 +86,7 @@ internal static class GoogleDecisionClient
             return new Uri($"{baseUrl}/decisions", UriKind.Absolute);
         }
 
-        return new Uri($"{baseUrl}{DecisionsPath}", UriKind.Absolute);
+        return new Uri($"{baseUrl}{GoogleProviderConstants.DecisionsPath}", UriKind.Absolute);
     }
 
     private static string BuildRequestJson(string modelId, VKDecisionRequest request)
@@ -117,6 +115,19 @@ internal static class GoogleDecisionClient
                 }
 
                 qObj["criteria"] = criteriaObj;
+            }
+            else if (question.Type == VKDecisionQuestionType.Score && question.Choices.Count > 0)
+            {
+                var criteriaArray = new JsonArray();
+                foreach (VKDecisionChoiceOption option in question.Choices)
+                {
+                    string label = string.IsNullOrWhiteSpace(option.Description)
+                        ? option.Key
+                        : $"{option.Key}: {option.Description}";
+                    criteriaArray.Add(label);
+                }
+
+                qObj["criteria"] = criteriaArray;
             }
 
             questionsObj[question.Name] = qObj;
@@ -156,18 +167,17 @@ internal static class GoogleDecisionClient
         {
             foreach (JsonProperty prop in answersEl.EnumerateObject())
             {
-                VKDecisionQuestionType questionType = questionLookup.TryGetValue(prop.Name, out VKDecisionQuestion? q)
-                    ? q.Type
-                    : ParseType(prop.Value);
+                questionLookup.TryGetValue(prop.Name, out VKDecisionQuestion? q);
+                VKDecisionQuestionType questionType = q?.Type ?? ParseType(prop.Value);
 
-                answers[prop.Name] = ParseAnswer(prop.Name, questionType, prop.Value);
+                answers[prop.Name] = ParseAnswer(prop.Name, questionType, prop.Value, q);
             }
         }
 
         VKAITokenUsage? usage = null;
         if (root.TryGetProperty("usage", out JsonElement usageEl) && usageEl.ValueKind == JsonValueKind.Object)
         {
-            int inputTokens = TryGetInt32(usageEl, "total_input_tokens") ?? 0;
+            int inputTokens = TryGetInt32(usageEl, "total_input_tokens") ?? TryGetInt32(usageEl, "prompt_tokens") ?? 0;
             int outputTokens = TryGetInt32(usageEl, "total_output_tokens") ?? 0;
             usage = new VKAITokenUsage
             {
@@ -184,18 +194,34 @@ internal static class GoogleDecisionClient
         });
     }
 
-    private static VKDecisionAnswer ParseAnswer(string name, VKDecisionQuestionType type, JsonElement element)
+    private static VKDecisionAnswer ParseAnswer(
+        string name,
+        VKDecisionQuestionType type,
+        JsonElement element,
+        VKDecisionQuestion? question)
     {
         double? noul = TryGetDouble(element, "noul");
-        double? score = TryGetDouble(element, "score") ?? noul;
+        double? rawScore = TryGetDouble(element, "score") ?? noul;
         string? choice = TryGetString(element, "choice");
-        Dictionary<string, double>? probabilities = ParseProbabilities(element);
+        Dictionary<string, double>? probabilities = ParseProbabilities(element, question);
+
+        double? score = rawScore;
+        if (type == VKDecisionQuestionType.Score && rawScore.HasValue)
+        {
+            int levelCount = question?.Choices.Count is >= 2
+                ? question.Choices.Count
+                : probabilities?.Count ?? 0;
+            if (levelCount >= 2)
+            {
+                score = Math.Clamp(rawScore.Value / (levelCount - 1), 0.0, 1.0);
+            }
+        }
 
         double? explicitConfidence = TryGetDouble(element, "confidence");
         double confidence = explicitConfidence ?? type switch
         {
             VKDecisionQuestionType.YesNo when noul.HasValue => Math.Max(noul.Value, 1.0 - noul.Value),
-            VKDecisionQuestionType.Choice when probabilities is { Count: > 0 } => probabilities.Values.Max(),
+            VKDecisionQuestionType.Choice or VKDecisionQuestionType.Score when probabilities is { Count: > 0 } => probabilities.Values.Max(),
             _ => 1.0
         };
 
@@ -215,24 +241,48 @@ internal static class GoogleDecisionClient
         };
     }
 
-    private static Dictionary<string, double>? ParseProbabilities(JsonElement element)
+    private static Dictionary<string, double>? ParseProbabilities(JsonElement element, VKDecisionQuestion? question)
     {
-        if (!element.TryGetProperty("probabilities", out JsonElement probsEl) ||
-            probsEl.ValueKind != JsonValueKind.Object)
+        if (!element.TryGetProperty("probabilities", out JsonElement probsEl))
         {
             return null;
         }
 
-        var result = new Dictionary<string, double>(StringComparer.Ordinal);
-        foreach (JsonProperty prop in probsEl.EnumerateObject())
+        if (probsEl.ValueKind == JsonValueKind.Object)
         {
-            if (prop.Value.ValueKind == JsonValueKind.Number && prop.Value.TryGetDouble(out double value))
+            var result = new Dictionary<string, double>(StringComparer.Ordinal);
+            foreach (JsonProperty prop in probsEl.EnumerateObject())
             {
-                result[prop.Name] = value;
+                if (prop.Value.ValueKind == JsonValueKind.Number && prop.Value.TryGetDouble(out double value))
+                {
+                    result[prop.Name] = value;
+                }
             }
+
+            return result;
         }
 
-        return result;
+        if (probsEl.ValueKind == JsonValueKind.Array)
+        {
+            var result = new Dictionary<string, double>(StringComparer.Ordinal);
+            int index = 0;
+            foreach (JsonElement item in probsEl.EnumerateArray())
+            {
+                if (item.ValueKind == JsonValueKind.Number && item.TryGetDouble(out double value))
+                {
+                    string key = question is not null && index < question.Choices.Count
+                        ? question.Choices[index].Key
+                        : index.ToString(CultureInfo.InvariantCulture);
+                    result[key] = value;
+                }
+
+                index++;
+            }
+
+            return result;
+        }
+
+        return null;
     }
 
     private static VKDecisionQuestionType ParseType(JsonElement element)

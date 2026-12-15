@@ -9,14 +9,14 @@ VK.Blocks 全モジュールの未完了・保留タスク一覧です。優先�
 |:---:|:---:|:---:|:---:|:---:|:---:|---|
 | [#055](./AI/pbi-055-industrialize-token-counter-implementation.md) | 🔴 P1 | - | — | `AI` | `todo` | Industrialize Token Counter Implementation |
 | [#074](./AI/pbi-074-audit-and-fix-feature-toggle-(enabled)-orthogonality.md) | 🔴 P1 | - | — | `AI` | `todo` | Audit and Fix Feature Toggle (Enabled) Orthogonality |
+| [#152](./AI.Cortex/pbi-152-consolidate-aiafferent-aiefferent-and-aicognitive-single-turn-slices-into-aicortex-adr-026.md) | 🔴 P1 | 8 pts | — | `AI.Cortex` | `todo` | Consolidate AI.Afferent, AI.Efferent, and AI.Cognitive Single-Turn Slices into AI.Cortex (ADR-026) |
 | [#061](./AI.Eidos/pbi-061-integrate-opentelemetry-native-instrumentation-and-metrics-observability.md) | 🔴 P1 | - | — | `AI.Eidos` | `todo` | Integrate OpenTelemetry Native Instrumentation and Metrics Observability |
-| [#145](./AI.MEAI.Google/pbi-145-implement-googleschemasanitizer-for-translateresponseschema-in-aimeaigoogle.md) | 🔴 P1 | 3 pts | — | `AI.MEAI.Google` | `todo` | Implement GoogleSchemaSanitizer for TranslateResponseSchema in AI.MEAI.Google |
-| [#053](./AI.SemanticKernel/pbi-053-full-implementation-of-aisk-retrieval-engine.md) | 🔴 P1 | - | — | `AI.SemanticKernel` | `todo` | Full implementation of AISK Retrieval Engine |
-| [#060](./AI.SemanticKernel/pbi-060-industrial-telemetry-and-semantic-logging-implementation.md) | 🔴 P1 | - | — | `AI.SemanticKernel` | `todo` | Industrial Telemetry and Semantic Logging Implementation |
 | [#086](./Authorization/pbi-086-audit-log-integration.md) | 🔴 P1 | 3 pts | ✅ | `Authorization` | `todo` | Audit Log Integration |
 | [#116](./Labs/pbi-116-[pwp]-signalr-real-time-integration.md) | 🔴 P1 | - | — | `Labs` | `todo` | [PWP] SignalR Real-time Integration |
+| [#117](./Labs/pbi-117-replace-hardcoded-sentiment-analysis-with-dynamic-evaluation.md) | 🔴 P1 | - | — | `Labs` | `todo` | Replace hardcoded Sentiment Analysis with dynamic evaluation |
+| [#120](./Labs/pbi-120-implement-signalr-for-real-time-proactive-push.md) | 🔴 P1 | - | — | `Labs` | `todo` | Implement SignalR for Real-time Proactive Push |
 
-## 🏗️ Core (12)
+## 🏗️ Core (13)
 
 | ID | Priority | Points | Ready | Category | Status | Title | Sprint |
 |:---:|:---:|:---:|:---:|:---:|:---:|---|:---:|
@@ -29,11 +29,12 @@ VK.Blocks 全モジュールの未完了・保留タスク一覧です。優先�
 | [#023](./Core/pbi-023-full-native-aot-compilation-readiness-and-trimming-audit.md) | 🟡 P2 | - | — | `debt` | `todo` | Full Native AOT Compilation Readiness and Trimming Audit | - |
 | [#147](./Core/pbi-147-standardize-addvkblock-default-vs-opt-in-feature-registration-and-intellisense-discoverability.md) | 🟡 P2 | 5 pts | ✅ | `story` | `todo` | Standardize AddVKBlock Default vs Opt-In Feature Registration and IntelliSense Discoverability | - |
 | [#148](./Core/pbi-148-audit-consolidate-and-supplement-all-architecture-decision-records-adrs.md) | 🟡 P2 | 8 pts | ✅ | `story` | `todo` | Audit, Consolidate, and Supplement All Architecture Decision Records (ADRs) | - |
+| [#154](./Core/pbi-154-sg-support-order-independent-options-transform-composition-and-fail-fast-on-enabled-conflict.md) | 🟡 P2 | - | — | `feature` | `todo` | SG: Support order-independent Options transform composition and fail-fast on Enabled conflict | - |
 | [#021](./Core/pbi-021-expand-frozencollections-across-static-metadata-caches.md) | 🔵 P3 | - | — | `debt` | `icebox` | Expand FrozenCollections Across Static Metadata Caches | - |
 | [#022](./Core/pbi-022-explore-c-12-interceptors-for-compile-time-di-registration-verification.md) | 🔵 P3 | - | — | `debt` | `icebox` | Explore C# 12 Interceptors for Compile-Time DI Registration Verification | - |
 | [#024](./Core/pbi-024-code-quality-alignment-vkerrortype-order-and-pagination-types-consolidation.md) | 🔵 P3 | 3 pts | ✅ | `debt` | `icebox` | Code Quality Alignment: VKErrorType Order and Pagination Types Consolidation | - |
 
-## 🧠 AI (6)
+## 🧠 AI (7)
 
 | ID | Priority | Points | Ready | Category | Status | Title | Sprint |
 |:---:|:---:|:---:|:---:|:---:|:---:|---|:---:|
@@ -42,19 +43,16 @@ VK.Blocks 全モジュールの未完了・保留タスク一覧です。優先�
 | [#075](./AI/pbi-075-decouple-hardcoded-ai-dependencies-from-di-source-generator.md) | 🟡 P2 | - | — | `debt` | `icebox` | Decouple Hardcoded AI Dependencies from DI Source Generator | - |
 | [#078](./AI/pbi-078-evaluate-and-cleanup-redundant-ivkaiprovideroverrides-interface.md) | 🟡 P2 | - | — | `debt` | `icebox` | Evaluate and Cleanup Redundant IVKAIProviderOverrides Interface | - |
 | [#146](./AI/pbi-146-end-to-end-structured-output-streaming-pipeline-across-ai-eidos-psyche-and-cortex.md) | 🟡 P2 | 8 pts | — | `feature` | `todo` | End-to-End Structured Output Streaming Pipeline Across AI, Eidos, Psyche, and Cortex | - |
+| [#153](./AI/pbi-153-audit-optional-feature-di-dependencies-across-buildingblocks-cs07.md) | 🟡 P2 | - | — | `debt` | `todo` | Audit optional Feature DI dependencies across BuildingBlocks (CS.07) | - |
 | [#144](./AI/pbi-144-audit-aiguardrails-slice-and-reconcile-overlapping-governance-contracts.md) | 🔵 P3 | 2 pts | ✅ | `debt` | `icebox` | Audit AI.Guardrails slice and reconcile overlapping Governance contracts | - |
 
-## 📋 AI.Cognitive (1)
+## 📋 AI.Cortex (3)
 
 | ID | Priority | Points | Ready | Category | Status | Title | Sprint |
 |:---:|:---:|:---:|:---:|:---:|:---:|---|:---:|
-| [#062](./AI.Cognitive/pbi-062-integrate-real-intent-routing-in-defaultreasoningpipelinestage.md) | 🟡 P2 | - | — | `debt` | `icebox` | Integrate real intent routing in DefaultReasoningPipelineStage | - |
-
-## 📋 AI.Cortex (1)
-
-| ID | Priority | Points | Ready | Category | Status | Title | Sprint |
-|:---:|:---:|:---:|:---:|:---:|:---:|---|:---:|
+| [#152](./AI.Cortex/pbi-152-consolidate-aiafferent-aiefferent-and-aicognitive-single-turn-slices-into-aicortex-adr-026.md) | 🔴 P1 | 8 pts | — | `feature` | `todo` | Consolidate AI.Afferent, AI.Efferent, and AI.Cognitive Single-Turn Slices into AI.Cortex (ADR-026) | - |
 | [#149](./AI.Cortex/pbi-149-add-in-process-integration-tests-and-live-wire-smoke-for-adr-027-two-speed-intent-decisions-pipeline.md) | 🟡 P2 | 5 pts | ✅ | `task` | `todo` | Add In-Process Integration Tests and Live Wire Smoke for ADR-027 Two-Speed Intent & Decisions Pipeline | - |
+| [#151](./AI.Cortex/pbi-151-add-adversarial-noise-and-querycue-quality-cases-to-aicortex-intent-evals.md) | 🟡 P2 | - | — | `task` | `todo` | Add adversarial, noise, and QueryCue quality cases to AI.Cortex Intent Evals | - |
 
 ## 📋 AI.Efferent (5)
 
@@ -82,12 +80,6 @@ VK.Blocks 全モジュールの未完了・保留タスク一覧です。優先�
 |:---:|:---:|:---:|:---:|:---:|:---:|---|:---:|
 | [#049](./AI.Engram/pbi-049-support-streaming-compression-for-large-token-jobs.md) | 🔵 P3 | - | — | `debt` | `icebox` | Support Streaming Compression for Large Token Jobs | - |
 
-## 📋 AI.MEAI.Google (1)
-
-| ID | Priority | Points | Ready | Category | Status | Title | Sprint |
-|:---:|:---:|:---:|:---:|:---:|:---:|---|:---:|
-| [#145](./AI.MEAI.Google/pbi-145-implement-googleschemasanitizer-for-translateresponseschema-in-aimeaigoogle.md) | 🔴 P1 | 3 pts | — | `feature` | `todo` | Implement GoogleSchemaSanitizer for TranslateResponseSchema in AI.MEAI.Google | - |
-
 ## 📋 AI.Psyche (6)
 
 | ID | Priority | Points | Ready | Category | Status | Title | Sprint |
@@ -98,17 +90,6 @@ VK.Blocks 全モジュールの未完了・保留タスク一覧です。優先�
 | [#076](./AI.Psyche/pbi-076-extension-libraries-vkpsycheresponse-modelresult-strongly-typed-extension-methods-(dx).md) | 🟡 P2 | - | — | `debt` | `icebox` | Extension Libraries VKPsycheResponse ModelResult Strongly-Typed Extension Methods (DX) | - |
 | [#065](./AI.Psyche/pbi-065-design-pluggable-semantic-knowledge-retrieval-abstraction-and-external-adapter.md) | 🔵 P3 | - | — | `debt` | `icebox` | Design pluggable semantic knowledge retrieval abstraction and external adapter | - |
 | [#069](./AI.Psyche/pbi-069-implement-external-distributed-persistence-adapters-for-redis-and-efcore.md) | 🔵 P3 | - | — | `debt` | `icebox` | Implement external distributed persistence adapters for Redis and EFCore | - |
-
-## 📋 AI.SemanticKernel (6)
-
-| ID | Priority | Points | Ready | Category | Status | Title | Sprint |
-|:---:|:---:|:---:|:---:|:---:|:---:|---|:---:|
-| [#053](./AI.SemanticKernel/pbi-053-full-implementation-of-aisk-retrieval-engine.md) | 🔴 P1 | - | — | `debt` | `todo` | Full implementation of AISK Retrieval Engine | - |
-| [#060](./AI.SemanticKernel/pbi-060-industrial-telemetry-and-semantic-logging-implementation.md) | 🔴 P1 | - | — | `debt` | `todo` | Industrial Telemetry and Semantic Logging Implementation | - |
-| [#046](./AI.SemanticKernel/pbi-046-implement-provider-level-failover-for-ai-engines.md) | 🟡 P2 | - | — | `debt` | `icebox` | Implement Provider-Level Failover for AI Engines | - |
-| [#064](./AI.SemanticKernel/pbi-064-complete-governance-filters-and-token-counting-logic.md) | 🟡 P2 | - | — | `debt` | `icebox` | Complete Governance Filters and Token Counting Logic | - |
-| [#070](./AI.SemanticKernel/pbi-070-refactor-aisemantickernel-registration-using-vkblockbuilderextensions-syntax-sugar.md) | 🟡 P2 | - | — | `debt` | `icebox` | Refactor AI.SemanticKernel registration using VKBlockBuilderExtensions syntax sugar | - |
-| [#079](./AI.SemanticKernel/pbi-079-001-Tokenomics.md) | 🟡 P2 | - | — | `debt` | `icebox` | AI.SEMANTICKERNEL-001-Tokenomics | - |
 
 ## 📋 AI.Synapse (1)
 

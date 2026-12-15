@@ -13,13 +13,13 @@ internal sealed class DefaultConnectionValidator : IVKConnectionValidator
 {
     private readonly HashSet<string> _endpointAllowlist = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _byokAllowlist = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _platformCredentialAllowlist = new(StringComparer.OrdinalIgnoreCase);
+    private readonly string _platformCredentialPrefix;
 
-    public DefaultConnectionValidator(VKSecurityOptions? options = null)
+    public DefaultConnectionValidator(VKSecurityOptions options)
     {
-        if (options is null)
-        {
-            return;
-        }
+        VKGuard.NotNull(options);
+        _platformCredentialPrefix = options.PlatformCredentialPrefix.Trim();
 
         if (options.AllowedEndpoints is { Count: > 0 })
         {
@@ -39,6 +39,17 @@ internal sealed class DefaultConnectionValidator : IVKConnectionValidator
                 if (!string.IsNullOrWhiteSpace(key))
                 {
                     _byokAllowlist.Add(key);
+                }
+            }
+        }
+
+        if (options.AllowedPlatformCredentialRefs is { Count: > 0 })
+        {
+            foreach (var credentialRef in options.AllowedPlatformCredentialRefs)
+            {
+                if (!string.IsNullOrWhiteSpace(credentialRef))
+                {
+                    _platformCredentialAllowlist.Add(credentialRef.Trim());
                 }
             }
         }
@@ -79,6 +90,55 @@ internal sealed class DefaultConnectionValidator : IVKConnectionValidator
         }
 
         return VKResult.Success();
+    }
+
+    public VKResult ValidateConnectionOriginAndCredential(VKAIConnection connection)
+    {
+        VKGuard.NotNull(connection);
+
+        string? trimmedRef = string.IsNullOrWhiteSpace(connection.CredentialRef)
+            ? null
+            : connection.CredentialRef.Trim();
+
+        if (connection.Origin == VKAIConnectionOrigin.Tenant)
+        {
+            if (trimmedRef is not null &&
+                trimmedRef.StartsWith(_platformCredentialPrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                return VKResult.Failure(VKAISynapseErrors.UnauthorizedConnection);
+            }
+
+            return VKResult.Success();
+        }
+
+        // Platform-managed connections MUST use an allowlisted platform credential reference
+        // and bind an explicit quota policy.
+        if (trimmedRef is null ||
+            !trimmedRef.StartsWith(_platformCredentialPrefix, StringComparison.OrdinalIgnoreCase) ||
+            !_platformCredentialAllowlist.Contains(trimmedRef))
+        {
+            return VKResult.Failure(VKAISynapseErrors.UnauthorizedConnection);
+        }
+
+        if (string.IsNullOrWhiteSpace(connection.QuotaPolicyName))
+        {
+            return VKResult.Failure(VKAISynapseErrors.PlatformQuotaPolicyRequired);
+        }
+
+        return VKResult.Success();
+    }
+
+    public VKResult ValidateConnection(VKAIConnection connection)
+    {
+        VKGuard.NotNull(connection);
+
+        var endpointResult = ValidateEndpoint(connection.Endpoint);
+        if (endpointResult.IsFailure)
+        {
+            return endpointResult;
+        }
+
+        return ValidateConnectionOriginAndCredential(connection);
     }
 
     private static bool IsRestrictedHost(Uri uri)

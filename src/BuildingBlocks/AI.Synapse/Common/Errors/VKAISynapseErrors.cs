@@ -12,9 +12,13 @@ namespace VK.Blocks.AI.Synapse;
 public static class VKAISynapseErrors
 {
     public static readonly VKError NoAvailableProvider = new("AISynapse.NoAvailableProvider", "No healthy AI provider is currently available to service the request.");
+    public static readonly VKError NoConnectionConfigured = new("AISynapse.NoConnectionConfigured", "No AI connection is configured for the active tenant.", VKErrorType.NotFound);
     public static readonly VKError ProviderNotFound = new("AISynapse.ProviderNotFound", "The specified AI connection or provider was not found.");
     public static readonly VKError RateLimitExceeded = VKError.TooManyRequests("AISynapse.RateLimitExceeded", "AI Synapse rate limit or concurrent capacity exceeded for this connection.");
     public static readonly VKError QuotaExceeded = VKError.TooManyRequests("AISynapse.QuotaExceeded", "The tenant token budget or quota has been exhausted.");
+    public static readonly VKError PlatformQuotaPolicyRequired = new("AISynapse.Security.PlatformQuotaPolicyRequired", "Platform-managed AI connections must bind an explicit quota policy.", VKErrorType.Validation);
+    public static readonly VKError ManagedConnectionReadOnly = new("AISynapse.Security.ManagedConnectionReadOnly", "Platform-managed AI connections are read-only and cannot be modified or deleted by tenants.", VKErrorType.Forbidden);
+    public static readonly VKError PlatformServiceUnavailable = VKError.Failure("AISynapse.PlatformServiceUnavailable", "The platform-managed AI service is temporarily unavailable.");
     public static readonly VKError CapabilityMismatchOnDowngrade = VKError.Failure("AISynapse.CapabilityMismatchOnDowngrade", "The downgraded AI profile or candidate does not satisfy the required model capabilities.");
     public static readonly VKError AllProvidersFailed = new("AISynapse.AllProvidersFailed", "All candidate AI providers failed during execution and fallback.");
     public static readonly VKError InvalidConfiguration = new("AISynapse.InvalidConfiguration", "The AI Synapse connection configuration is invalid.");
