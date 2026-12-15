@@ -8,7 +8,7 @@ namespace VK.Blocks.AI.Synapse;
 /// Follows AP.04 and BB.05.
 /// </summary>
 [VKOptions]
-public sealed partial record VKCostOptions : IVKBlockOptions
+public sealed partial record VKCostOptions : IVKToggleableBlockOptions
 {
     /// <summary>
     /// Gets whether cost calculation is enabled. Default is true.

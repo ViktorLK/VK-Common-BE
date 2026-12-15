@@ -112,6 +112,7 @@ BuildingBlock 内で非決定論的なシステム API を直接呼び出すこ�
 ## `CS.07` — Deterministic Dependency Resolution 🔴
 - **`GetRequiredService<T>()` Default**: `IServiceProvider` から登録済みであるべきサービスを解決する際は、必ず `GetRequiredService<T>()` を使用し、未登録時に即座に Fail-Fast させます。
 - **`GetService<T>()` の禁止**: `null` を返してエラーを隠蔽する `GetService<T>()` は必須依存に対して使用禁止です。真にオプショナルな依存である場合のみ、明示的なフォールバック（`sp.GetService<T>() ?? DefaultInstance`）と理由コメントを伴って許容されます。
+- **オプショナル Feature へのコンストラクタ依存**: 任意登録またはトグル可能（`IVKToggleableBlockOptions`）な `[VKFeature]` のインターフェースを消費する場合は、次の優先順に従います：(1) パイプライン／複数実装型は `IEnumerable<IContract>` を注入する（未登録時は空集合となり `= null` 不要）；(2) 複数モジュールから共有される基盤契約は、優先的に親 Block 側で `NoOp` フォールバック（`ARCH-05`）を提供する；(3) 上記に該当しない場合のみ、コンストラクタに `= null` 付きのオプショナル引数（`IContract? service = null`、.NET DI では `= null` が必須）を使用する。Options で機能を有効にしているのに依存が未登録の場合は、リクエスト時まで遅延させず起動時検証（`IValidateOptions` / `ValidateOnStart`）で Fail-Fast させること。特にセキュリティ／コンプライアンス系 Feature（Privacy、Moderation、Injection 等）では `null` による暗黙の Fail-Open（素通り）を禁止し、起動時エラーまたは Options に基づく明示的な拒否＋Warning ログ出力（`BASE-04`、`OR.01`）を行うこと。
 
 ---
 

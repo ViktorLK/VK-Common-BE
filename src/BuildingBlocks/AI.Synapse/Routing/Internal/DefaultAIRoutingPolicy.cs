@@ -281,6 +281,12 @@ internal sealed class DefaultAIRoutingPolicy : IVKAIRoutingPolicy
             return VKResult.Failure<(VKAIRouteDecision, Dictionary<string, VKAIConnection>, bool)>(poolResult.Errors);
         }
 
+        if (poolResult.Value.Count == 0)
+        {
+            return VKResult.Failure<(VKAIRouteDecision, Dictionary<string, VKAIConnection>, bool)>(
+                VKAISynapseErrors.NoConnectionConfigured);
+        }
+
         var connectionMap = BuildConnectionMap(poolResult.Value);
 
         IEnumerable<VKAIConnection> scopedPool = poolResult.Value;
@@ -304,7 +310,7 @@ internal sealed class DefaultAIRoutingPolicy : IVKAIRoutingPolicy
             }
 
             capablePool.Add(conn);
-            if (_connectionValidator.ValidateEndpoint(conn.Endpoint).IsSuccess)
+            if (_connectionValidator.ValidateConnection(conn).IsSuccess)
             {
                 validPool.Add(conn);
             }
@@ -345,7 +351,7 @@ internal sealed class DefaultAIRoutingPolicy : IVKAIRoutingPolicy
         {
             if (!conn.Enabled ||
                 !SatisfiesCatalogCapabilities(effectiveRequest, conn) ||
-                _connectionValidator.ValidateEndpoint(conn.Endpoint).IsFailure)
+                _connectionValidator.ValidateConnection(conn).IsFailure)
             {
                 continue;
             }
@@ -631,6 +637,11 @@ internal sealed class DefaultAIRoutingPolicy : IVKAIRoutingPolicy
         }
 
         if (request.RequiresStructuredOutput && metadata.StructuredOutputCapability == VKModelCapabilityState.Unsupported)
+        {
+            return false;
+        }
+
+        if (request.RequiresDecisions && metadata.DecisionsCapability != VKModelCapabilityState.Supported)
         {
             return false;
         }

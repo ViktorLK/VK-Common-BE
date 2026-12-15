@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
@@ -12,10 +13,28 @@ internal sealed class ConfigurationAICredentialResolver : IVKAICredentialResolve
     private const string CredentialsPrefix = "AI:Credentials:";
 
     private readonly IConfiguration _configuration;
+    private readonly string _platformCredentialPrefix;
+    private readonly HashSet<string> _allowedPlatformRefs;
 
-    public ConfigurationAICredentialResolver(IConfiguration configuration)
+    public ConfigurationAICredentialResolver(
+        IConfiguration configuration,
+        VKSecurityOptions options)
     {
         _configuration = VKGuard.NotNull(configuration);
+        VKGuard.NotNull(options);
+        _platformCredentialPrefix = options.PlatformCredentialPrefix.Trim();
+        _allowedPlatformRefs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        if (options.AllowedPlatformCredentialRefs is { Count: > 0 })
+        {
+            foreach (var credentialRef in options.AllowedPlatformCredentialRefs)
+            {
+                if (!string.IsNullOrWhiteSpace(credentialRef))
+                {
+                    _allowedPlatformRefs.Add(credentialRef.Trim());
+                }
+            }
+        }
     }
 
     public ValueTask<VKResult<VKSensitiveString>> ResolveAsync(
@@ -26,16 +45,29 @@ internal sealed class ConfigurationAICredentialResolver : IVKAICredentialResolve
         cancellationToken.ThrowIfCancellationRequested();
         _ = scopeKey;
 
-        if (!TryNormalizeCredentialKey(credentialRef, out string normalizedKey))
+        if (string.IsNullOrWhiteSpace(credentialRef))
         {
             return ValueTask.FromResult(VKResult.Failure<VKSensitiveString>(VKAISynapseErrors.UnauthorizedConnection));
         }
 
-        // [SYN-11] Restrict credential lookups strictly to the AI:Credentials section (never root configuration).
+        string trimmedRef = credentialRef.Trim();
+        if (!trimmedRef.StartsWith(_platformCredentialPrefix, StringComparison.OrdinalIgnoreCase) ||
+            !_allowedPlatformRefs.Contains(trimmedRef))
+        {
+            return ValueTask.FromResult(VKResult.Failure<VKSensitiveString>(VKAISynapseErrors.UnauthorizedConnection));
+        }
+
+        string subKey = trimmedRef[_platformCredentialPrefix.Length..];
+        if (!TryNormalizeCredentialKey(subKey, out string normalizedKey))
+        {
+            return ValueTask.FromResult(VKResult.Failure<VKSensitiveString>(VKAISynapseErrors.UnauthorizedConnection));
+        }
+
+        // [SYN-11] Restrict credential lookups strictly to allowlisted platform references under AI:Credentials.
         string? secret = _configuration[$"{CredentialsPrefix}{normalizedKey}"];
         if (string.IsNullOrWhiteSpace(secret))
         {
-            return ValueTask.FromResult(VKResult.Failure<VKSensitiveString>(VKAISynapseErrors.UnauthorizedConnection));
+            return ValueTask.FromResult(VKResult.Failure<VKSensitiveString>(VKAISynapseErrors.PlatformServiceUnavailable));
         }
 
         return ValueTask.FromResult(VKResult.Success(new VKSensitiveString(secret)));

@@ -15,4 +15,14 @@ public sealed partial record VKSecurityOptions : IVKBlockOptions
     /// Gets the optional allowlist of authorized BYOK API keys.
     /// </summary>
     public IReadOnlyList<string> AllowedByokKeys { get; init; } = [];
+
+    /// <summary>
+    /// Gets the reserved credential reference prefix for platform-managed connections.
+    /// </summary>
+    public string PlatformCredentialPrefix { get; init; } = "platform:";
+
+    /// <summary>
+    /// Gets the explicit allowlist of permitted platform credential references (e.g., "platform:free-tier").
+    /// </summary>
+    public IReadOnlyList<string> AllowedPlatformCredentialRefs { get; init; } = [];
 }

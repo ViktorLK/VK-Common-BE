@@ -17,6 +17,8 @@ public sealed record VKAIConnection
     public string? CredentialRef { get; init; }
     public string? Endpoint { get; init; }
     public string? Region { get; init; }
+    public VKAIConnectionOrigin Origin { get; init; } = VKAIConnectionOrigin.Tenant;
+    public string? QuotaPolicyName { get; init; }
     public IReadOnlyDictionary<string, string> Tags { get; init; } = new Dictionary<string, string>();
     public bool Enabled { get; init; } = true;
     public int MaxConcurrency { get; init; } = 10;

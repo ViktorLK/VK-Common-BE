@@ -2,6 +2,8 @@
 
 using System;
 using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Extensions.AI;
 using VK.Blocks.Core;
 
@@ -37,4 +39,12 @@ internal sealed class OpenAIProviderAdapter : IVKMEAIProviderAdapter
 
     public string? TranslateResponseSchema(string rawJsonSchema)
         => OpenAISchemaSanitizer.Sanitize(rawJsonSchema);
+
+    public ValueTask<VKResult<VKDecisionResponse>> EvaluateDecisionsAsync(
+        VKAIMEAIProviderSettings options,
+        HttpClient httpClient,
+        VKDecisionRequest request,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken = default)
+        => OpenAIDecisionClient.EvaluateAsync(options, httpClient, request, timeProvider, cancellationToken);
 }

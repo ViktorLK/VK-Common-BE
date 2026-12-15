@@ -15,8 +15,6 @@ namespace VK.Blocks.AI.MEAI.Google.Common.Shared;
 
 internal sealed class GoogleEmbeddingGenerator : IEmbeddingGenerator<string, Embedding<float>>
 {
-    private const string DefaultBaseUri = "https://generativelanguage.googleapis.com";
-
     private readonly HttpClient _httpClient;
     private readonly string _apiKey;
     private readonly string _defaultModelId;
@@ -205,7 +203,7 @@ internal sealed class GoogleEmbeddingGenerator : IEmbeddingGenerator<string, Emb
     {
         if (string.IsNullOrWhiteSpace(endpoint))
         {
-            return DefaultBaseUri;
+            return GoogleProviderConstants.DefaultBaseEndpoint;
         }
 
         var trimmed = endpoint.Trim().TrimEnd('/');
