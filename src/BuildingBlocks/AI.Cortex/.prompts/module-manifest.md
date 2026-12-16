@@ -5,7 +5,7 @@
 Single-turn dialogue production shell owning turn coordination, deadlines, idempotency, correlation, session lifecycle boundaries, cross-store erasure orchestration, single-turn afferent ingress & ambient perception, stateless fast semantic cognition, and efferent egress & output effects; delegates prompt assembly, model execution, structured contract parsing, connection health, long-term memory/knowledge, multi-step agents, affective state, and offline evaluation to owning modules.
 
 ## 1. Ownership
-- **Owns**: OWN-TURN-ORCHESTRATION, OWN-TURN-TIME, OWN-SESSION-LIFECYCLE, OWN-TURN-IDEMPOTENCY, OWN-CORRELATION, OWN-CROSS-STORE-ERASURE, OWN-INTENT-CLASSIFY, OWN-ATTENTION-ARBITRATION, OWN-PRAGMATIC-APPRAISAL, OWN-INGRESS-NORMALIZE, OWN-INPUT-GUARD, OWN-EGRESS-GUARD, OWN-EGRESS-STREAM, OWN-OUTPUT-EFFECTS
+- **Owns**: OWN-TURN-ORCHESTRATION, OWN-TURN-TIME, OWN-SESSION-LIFECYCLE, OWN-TURN-IDEMPOTENCY, OWN-CORRELATION, OWN-CROSS-STORE-ERASURE, OWN-INTENT-CLASSIFY, OWN-ATTENTION-ARBITRATION, OWN-PRAGMATIC-APPRAISAL, OWN-INGRESS-NORMALIZE, OWN-INPUT-GUARD, OWN-EGRESS-GUARD, OWN-EGRESS-STREAM, OWN-OUTPUT-EFFECTS, OWN-EXPRESSION, OWN-DELIVERY-WATERMARK, OWN-INPUT-SIZE
 - **Delegates**: OWN-PORT-CONTRACT → AI, OWN-PORT-ERRORS → AI, OWN-PROMPT-ASSEMBLY → AI.Psyche, OWN-PROMPT-BUDGET → AI.Psyche, OWN-OUTPUT-CONTRACT → AI.Eidos, OWN-OUTPUT-PARSE → AI.Eidos, OWN-STATIC-KNOWLEDGE → AI.Corpus, OWN-KNOWLEDGE-BUDGET → AI.Corpus, OWN-RECALL → AI.Engram, OWN-MEMORY-ERASURE → AI.Engram, OWN-AGENT-RUN → AI.AgentFramework, OWN-AGENT-WORKFLOW → AI.AgentFramework, OWN-ROUTE → AI.Synapse, OWN-CONN-HEALTH → AI.Synapse, OWN-MODEL-CALL → AI.MEAI, OWN-TENANT-ISOLATION → Host, OWN-CONTEXT-RESOLUTION → Host
 
 ## 2. Boundaries

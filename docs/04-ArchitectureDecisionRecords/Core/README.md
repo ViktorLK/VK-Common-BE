@@ -156,5 +156,13 @@
 
 ---
 
-**Last Updated**: 2026-06-22  
-**Total ADRs**: 19
+#### [ADR-021: Direct Immutable Options Injection via BlockOptionsFactory Delegation](./adr-021-direct-immutable-options-injection-via-blockoptionsfactory-delegation.md)
+
+**Status**: ✅ Accepted  
+**概要**: `AddVKBlockOptions` における直接 `TOptions` および Keyed `TOptions` の解決を `BlockOptionsFactory<TOptions>.Create()` へ委譲し、BuildingBlock サービスでの `VKXxxOptions` 直接注入（`IOptions<T>` / `IOptionsSnapshot<T>` の廃止）を標準化。  
+**キーワード**: Options Pattern, Direct Injection, BlockOptionsFactory, Immutability
+
+---
+
+**Last Updated**: 2026-12-03  
+**Total ADRs**: 20
