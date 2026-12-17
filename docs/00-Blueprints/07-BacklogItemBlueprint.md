@@ -14,7 +14,7 @@
    - ディレクトリは必ず **トップレベルの父ライブラリ（Pillar）** に集約されます（例: `AI`, `Core`, `Persistence`, `Validation`, `Labs`）。
 2. **SSoT (Single Source of Truth)**: ファイル先頭に必ず **YAML Front-Matter v2** を含めること。
 3. **ID 体系**: 全ライブラリ横断の **3桁グローバル増序番号 (`#NNN`)** を使用。
-4. **階層分類**: `category: feature | story | task | debt | spike` および必要に応じた `parent: "#NNN" | "RFC-NNN"` の指定。
+4. **階層分類**: `category: feature | story | task | debt | spike`、必要に応じた `parent: "#NNN" | "RFC-NNN"`、および前提タスク依存 `depends_on: ["#NNN"]` の指定。
 5. **規模見積もり**: Story Points (フィボナッチ数: 1, 2, 3, 5, 8, 13) を標準採用（ADR-004）。13 を超える場合は Sprint コミット前に分割必須。
 6. **DoR (Definition of Ready)**: Sprint コミットの必須前提条件として DoR を満たし、`ready: true` とすること。
 7. **トレーサビリティ**: なぜこのタスクが必要なのか、発生源となる Audit Report、ADR、RFC、または違反しているルール ID（例: `CS.01`, `BB.03`）を必ず `refs` に明記すること。
@@ -51,6 +51,7 @@ id: "#024"
 legacy_id: "CORE-024"
 category: task            # feature | story | task | debt | spike
 parent: null              # e.g. "#010" or "RFC-002"
+depends_on: []            # e.g. ["#021", "#022"] (prerequisite PBI IDs)
 title: [Short, Actionable Title in English]
 module: Core              # Top-level Parent Pillar Module
 type: debt
