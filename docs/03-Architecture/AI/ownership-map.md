@@ -146,7 +146,9 @@ AI 系 BuildingBlocks における **能力 (Capability) → 唯一の所有モ�
 | OWN-SESSION-SUMMARY | セッション要約の生成 | AI.Engram | Confirmed | |
 | OWN-RECALL | 動的記憶の想起と提示 | AI.Engram | Confirmed | 検索実行は OWN-VECTOR-SEARCH に委譲。動的エピソード・派生記憶の想起と認知減衰提示に限定（AI.Corpus の静的権威知識検索と境界確定済み） |
 | OWN-MEMORY-ERASURE | 記憶（エピソード・派生記憶）の法令準拠の物理削除（ベクトル索引へのカスケード含む） | AI.Engram | Confirmed | 履歴・監査ログを含む横断削除は OWN-CROSS-STORE-ERASURE |
-| OWN-AUDIT-PERSISTENCE | 監査ログの永続化 | Host | Confirmed | Port: 未確定（MEAI / Eidos が参照）; Ref: MEAI §1 |
+| OWN-AUDIT-CAPTURE | 非同期・有界 AI 監査キャプチャ、レベル解決、入隊前脱敏、キーセット読取ポート | AI.Vestige | Confirmed | ポート `IVKAIAuditSink` は AI、永続化ポート `IVKAIAuditWriter` / `IVKAIAuditReader` は AI.Vestige が所有 |
+| OWN-AUDIT-COMPLIANCE | 監査データの分割 TTL 保持クリーンアップおよびコンプライアンス制御 | AI.Vestige | Confirmed | 分割 TTL クリーンアップは実装済み；GDPR 擦除・整合性ハッシュ鎖は将来拡張 |
+| OWN-AUDIT-PERSISTENCE | 監査ログの永続化 | Host | Confirmed | Port: AI.Vestige; 標準 2 テーブルの公式任意 EFCore プリセット実装を AI.Vestige.EFCore として提供（Host は自前実装または AI.Vestige.EFCore 登録を選択可能） |
 
 ### Retrieval Infrastructure
 
@@ -199,6 +201,8 @@ manifest の `## 5. Invariants` で使用する ID 接頭辞。L3 ルール接�
 | PSE    | AI.Psyche.EFCore  |
 | SYN    | AI.Synapse        |
 | SYE    | AI.Synapse.EFCore |
+| VST    | AI.Vestige        |
+| VSE    | AI.Vestige.EFCore |
 
 `VectorStore` / `VectorIngest` / `VectorSearch` の接頭辞は各 manifest 作成時に追加します。
 
@@ -211,5 +215,4 @@ manifest の `## 5. Invariants` で使用する ID 接頭辞。L3 ルール接�
 
 ## 未解決事項
 
-1. `OWN-AUDIT-PERSISTENCE` の Port 定義モジュール。
-2. `AI.MEAI.{OpenAI|Google|Ollama}` 薄サブパッケージの物理分割および `AI.Cortex` 残存 `LoopOrchestration` 撤去の実装適用。
+1. `AI.MEAI.{OpenAI|Google|Ollama}` 薄サブパッケージの物理分割および `AI.Cortex` 残存 `LoopOrchestration` 撤去の実装適用。

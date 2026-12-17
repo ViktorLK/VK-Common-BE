@@ -12,6 +12,4 @@ namespace VK.Blocks.AI.Cortex;
 [VKBlockMarker(Dependencies = [typeof(VKAIPsycheBlock), typeof(VKResilienceBlock)])]
 public sealed partial class VKAICortexBlock
 {
-    // [SG Hook]
-    static partial void RegisterBlockCustom(IVKAICortexBuilder builder) => builder.AddVKAICortexDefaultFeatures();
 }
