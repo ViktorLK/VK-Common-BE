@@ -1,5 +1,4 @@
 using System;
-using System.Net.Http;
 using Microsoft.Extensions.DependencyInjection;
 using VK.Blocks.Core;
 using VK.Blocks.Resilience.Http.Internal;
@@ -22,7 +21,7 @@ public static class VKHttpClientResilienceExtensions
         VKGuard.NotNull(builder);
         VKGuard.NotNullOrWhiteSpace(pipelineName);
 
-        builder.AddHttpMessageHandler(sp => new VKResilienceDelegatingHandler(pipelineName, sp));
+        builder.AddHttpMessageHandler(sp => new ResilienceDelegatingHandler(pipelineName, sp));
         return builder;
     }
 
@@ -36,35 +35,29 @@ public static class VKHttpClientResilienceExtensions
     {
         VKGuard.NotNull(builder);
 
-        var pipelineName = $"http:standard:{clientName ?? builder.Name}";
+        string pipelineName = $"http:standard:{clientName ?? builder.Name}";
 
-        builder.Services.AddSingleton<IStartupPostConfigure>(sp =>
+        builder.AddHttpMessageHandler(sp =>
         {
             var registry = sp.GetRequiredService<IVKPolicyRegistry>();
-            if (!registry.TryGetPipeline(pipelineName, out _))
+            registry.GetOrAddPipeline(pipelineName, policyBuilder =>
             {
-                registry.GetOrAddPipeline(pipelineName, policyBuilder =>
-                {
-                    policyBuilder
-                        .AddTimeout(TimeSpan.FromSeconds(30))
-                        .AddRetry(maxRetries: 3, initialDelay: TimeSpan.FromMilliseconds(500), useJitter: true)
-                        .AddCircuitBreaker(
-                            circuitBreakerKey: $"cb:{pipelineName}",
-                            durationOfBreak: TimeSpan.FromSeconds(30),
-                            minimumThroughput: 10,
-                            failureRatio: 0.5);
+                policyBuilder
+                    .AddTimeout(TimeSpan.FromSeconds(30))
+                    .AddRetry(maxRetries: 3, initialDelay: TimeSpan.FromMilliseconds(500), useJitter: true)
+                    .AddCircuitBreaker(
+                        circuitBreakerKey: $"cb:{pipelineName}",
+                        durationOfBreak: TimeSpan.FromSeconds(30),
+                        minimumThroughput: 10,
+                        failureRatio: 0.5);
 
-                    configure?.Invoke(policyBuilder);
-                    return policyBuilder.Build();
-                });
-            }
-            return new StartupPostConfigure();
+                configure?.Invoke(policyBuilder);
+                return policyBuilder.Build();
+            });
+
+            return new ResilienceDelegatingHandler(pipelineName, sp);
         });
 
-        builder.AddHttpMessageHandler(sp => new VKResilienceDelegatingHandler(pipelineName, sp));
         return builder;
     }
-
-    private interface IStartupPostConfigure;
-    private sealed class StartupPostConfigure : IStartupPostConfigure;
 }

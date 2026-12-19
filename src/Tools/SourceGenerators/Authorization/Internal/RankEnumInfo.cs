@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+using VK.Tools.SourceGenerators.Utilities;
 
 namespace VK.Tools.SourceGenerators.Authorization.Internal;
 
@@ -8,4 +8,4 @@ namespace VK.Tools.SourceGenerators.Authorization.Internal;
 /// <param name="Namespace">The namespace of the enum.</param>
 /// <param name="Name">The name of the enum.</param>
 /// <param name="Members">The list of enum members.</param>
-internal sealed record RankEnumInfo(string Namespace, string Name, List<string> Members);
+internal sealed record RankEnumInfo(string Namespace, string Name, EquatableArray<string> Members);

@@ -30,6 +30,11 @@ public sealed record VKStepRetryPolicy
     public bool UseJitter { get; init; } = true;
 
     /// <summary>
+    /// Gets the maximum backoff delay cap in milliseconds.
+    /// </summary>
+    public int MaxDelayMs { get; init; } = 60_000;
+
+    /// <summary>
     /// Custom predicate to determine whether an error is transient (retriable).
     /// If null, default transient rules (e.g., Timeout, 429, 5xx, or network failure) apply.
     /// </summary>
@@ -65,13 +70,26 @@ public sealed record VKStepRetryPolicy
     /// </summary>
     public TimeSpan CalculateDelay(int attempt)
     {
-        if (attempt <= 1)
+        if (InitialDelayMs <= 0)
         {
-            return TimeSpan.FromMilliseconds(InitialDelayMs);
+            return TimeSpan.Zero;
         }
 
-        var delayMs = InitialDelayMs * Math.Pow(BackoffMultiplier, attempt - 1);
-        return TimeSpan.FromMilliseconds(Math.Min(delayMs, 60_000)); // Cap at 60 seconds
+        double maxDelayMs = Math.Max(0, MaxDelayMs);
+        double delayMs = attempt <= 1
+            ? InitialDelayMs
+            : InitialDelayMs * Math.Pow(BackoffMultiplier, attempt - 1);
+
+        delayMs = Math.Min(delayMs, maxDelayMs);
+
+        if (UseJitter && delayMs > 0)
+        {
+            // Apply +/- 20% jitter while respecting MaxDelayMs cap
+            double jitter = (Random.Shared.NextDouble() * 0.4) + 0.8;
+            delayMs = Math.Min(delayMs * jitter, maxDelayMs);
+        }
+
+        return TimeSpan.FromMilliseconds(delayMs);
     }
 
     /// <summary>

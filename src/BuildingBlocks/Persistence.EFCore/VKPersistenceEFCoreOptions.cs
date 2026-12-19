@@ -5,6 +5,7 @@ namespace VK.Blocks.Persistence.EFCore;
 /// <summary>
 /// Configuration options for the EF Core persistence layer.
 /// </summary>
+[VKOptions]
 public sealed partial record VKPersistenceEFCoreOptions : IVKBlockOptions
 {
     /// <summary>

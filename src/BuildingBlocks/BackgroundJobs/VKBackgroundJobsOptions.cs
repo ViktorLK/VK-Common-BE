@@ -5,6 +5,7 @@ namespace VK.Blocks.BackgroundJobs;
 /// <summary>
 /// Options for the BackgroundJobs building block.
 /// </summary>
+[VKOptions]
 public sealed partial record VKBackgroundJobsOptions : IVKBlockOptions
 {
     public string DefaultQueue { get; init; } = "default";

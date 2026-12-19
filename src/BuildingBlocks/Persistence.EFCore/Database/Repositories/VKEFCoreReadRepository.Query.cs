@@ -21,6 +21,7 @@ public partial class VKEFCoreReadRepository<TEntity>
         int pageNumber = 1,
         int pageSize = 20,
         bool ascending = true,
+        Func<IQueryable<TEntity>, IQueryable<TEntity>>? include = null,
         VKQueryOptions? options = null,
         CancellationToken cancellationToken = default)
     {
@@ -49,6 +50,11 @@ public partial class VKEFCoreReadRepository<TEntity>
             };
         }
 
+        if (include is not null) // [AP.01]
+        {
+            query = include(query);
+        }
+
         var offset = (pageNumber - 1) * pageSize;
         var items = await query.OrderByIf(true, orderBy, ascending)
                                .Skip(offset)
@@ -73,6 +79,7 @@ public partial class VKEFCoreReadRepository<TEntity>
         int pageNumber = 1,
         int pageSize = 20,
         bool ascending = true,
+        Func<IQueryable<TEntity>, IQueryable<TEntity>>? include = null,
         VKQueryOptions? options = null,
         CancellationToken cancellationToken = default)
     {
@@ -98,6 +105,11 @@ public partial class VKEFCoreReadRepository<TEntity>
                 PageSize = pageSize,
                 TotalCount = 0
             };
+        }
+
+        if (include is not null) // [AP.01]
+        {
+            query = include(query);
         }
 
         var offset = (pageNumber - 1) * pageSize;

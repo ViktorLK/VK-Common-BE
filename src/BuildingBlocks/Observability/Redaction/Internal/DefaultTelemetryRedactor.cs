@@ -2,7 +2,6 @@ using System;
 using System.Collections.Frozen;
 using System.Linq;
 using System.Text.RegularExpressions;
-using Microsoft.Extensions.Options;
 using VK.Blocks.Core;
 
 namespace VK.Blocks.Observability.Redaction.Internal;
@@ -20,11 +19,11 @@ internal sealed class DefaultTelemetryRedactor : IVKTelemetryRedactor
     private readonly FrozenSet<string> _sensitiveFields;
     private readonly Regex? _redactPattern;
 
-    public DefaultTelemetryRedactor(IOptions<VKObservabilityOptions> options)
+    public DefaultTelemetryRedactor(VKObservabilityOptions options)
     {
         VKGuard.NotNull(options, nameof(options));
 
-        var fields = options.Value.SensitiveFieldNames ?? [];
+        var fields = options.SensitiveFieldNames ?? [];
         _sensitiveFields = fields.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
         _redactPattern = BuildPattern(fields);
     }

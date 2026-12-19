@@ -14,7 +14,7 @@ namespace VK.Blocks.Identity.EFCore;
 /// Follows BB.02, AP.01, AP.02.
 /// </summary>
 [ExcludeFromCodeCoverage(Justification = "Marker type used for dependency resolution and metadata; contains no business logic.")]
-[VKBlockMarker(Dependencies = [typeof(VKIdentityBlock), typeof(VKPersistenceEFCoreBlock)], Toggleable = false)]
+[VKBlockMarker(Dependencies = [typeof(VKIdentityBlock), typeof(VKPersistenceEFCoreBlock)])]
 public sealed partial class VKIdentityEFCoreBlock
 {
     static partial void RegisterBlockCustom(IVKIdentityEFCoreBuilder builder)

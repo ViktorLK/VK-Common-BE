@@ -7,7 +7,6 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 
 namespace VK.Blocks.Authentication.Common.Internal;
 
@@ -17,7 +16,7 @@ namespace VK.Blocks.Authentication.Common.Internal;
 internal sealed class InMemoryCleanupBackgroundService(
     IServiceProvider serviceProvider,
     IEnumerable<IInMemoryCacheCleanup> cleanupProviders,
-    IOptions<VKAuthenticationOptions> options,
+    VKAuthenticationOptions options,
     ILogger<InMemoryCleanupBackgroundService> logger) : BackgroundService
 {
     private int _activeProvidersCount;
@@ -45,7 +44,7 @@ internal sealed class InMemoryCleanupBackgroundService(
         {
             try
             {
-                var interval = TimeSpan.FromMinutes(options.Value.InMemoryCleanupIntervalMinutes);
+                var interval = TimeSpan.FromMinutes(options.InMemoryCleanupIntervalMinutes);
                 await Task.Delay(interval, stoppingToken).ConfigureAwait(false);
 
                 logger.LogEvaluatingCleanup(_activeProvidersCount);

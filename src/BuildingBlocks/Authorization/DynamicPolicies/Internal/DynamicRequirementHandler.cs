@@ -1,8 +1,8 @@
+using VK.Blocks.Authorization.Common.Diagnostics.Internal;
 using System.Diagnostics;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using VK.Blocks.Authorization.Common.Shared;
 using VK.Blocks.Core;
 
@@ -13,7 +13,7 @@ namespace VK.Blocks.Authorization.DynamicPolicies.Internal;
 /// </summary>
 internal sealed class DynamicRequirementHandler(
     IVKDynamicPoliciesEvaluator evaluator,
-    IOptions<VKAuthorizationOptions> globalOptions,
+    VKAuthorizationOptions globalOptions,
     ILogger<DynamicRequirementHandler> logger,
     IVKAuthorizationAuditHook? auditHook = null)
     : AuthorizationHandler<IAuthorizationRequirement>
@@ -41,7 +41,7 @@ internal sealed class DynamicRequirementHandler(
 
         if (!result.IsSuccess || !result.Value)
         {
-            if (globalOptions.Value.ShouldFailOpen(DynamicPoliciesConstants.FeatureName, logger))
+            if (globalOptions.ShouldFailOpen(DynamicPoliciesConstants.FeatureName, logger))
             {
                 result = VKResult.Success(true);
             }

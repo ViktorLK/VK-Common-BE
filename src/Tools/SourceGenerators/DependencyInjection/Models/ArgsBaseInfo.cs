@@ -1,9 +1,9 @@
-using System.Collections.Immutable;
+using VK.Tools.SourceGenerators.Utilities;
 
 namespace VK.Tools.SourceGenerators.DependencyInjection.Models;
 
 internal sealed record ArgsBaseInfo(
     string TypeName,
     string FullNamespace,
-    ImmutableArray<PropertyTarget> Properties
+    EquatableArray<PropertyTarget> Properties
 );

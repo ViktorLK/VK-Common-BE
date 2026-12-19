@@ -2,7 +2,6 @@ using System;
 using System.Security.Claims;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.Options;
 using VK.Blocks.Core;
 using VK.Blocks.Identity.Context.Internal;
 
@@ -15,10 +14,10 @@ namespace VK.Blocks.Identity.Web.Context.Internal;
 /// </summary>
 internal sealed class UserContextMiddleware(
     RequestDelegate next,
-    IOptions<VKIdentityWebOptions> options)
+    VKIdentityWebOptions options)
 {
     private readonly RequestDelegate _next = VKGuard.NotNull(next);
-    private readonly VKIdentityWebOptions _options = VKGuard.NotNull(options).Value;
+    private readonly VKIdentityWebOptions _options = VKGuard.NotNull(options);
 
     public async Task InvokeAsync(
         HttpContext context,

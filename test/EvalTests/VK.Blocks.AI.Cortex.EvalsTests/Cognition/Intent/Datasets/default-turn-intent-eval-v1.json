@@ -1,0 +1,265 @@
+[
+  {
+    "id": "noreply-01-en-ack",
+    "category": "no-reply",
+    "language": "en",
+    "recentTurns": [
+      { "role": "assistant", "content": "Your weekly status report has been generated and saved." }
+    ],
+    "input": "ok thanks!",
+    "expectedShouldReply": false,
+    "expectedNeedsRecall": false,
+    "expectedNeedsTool": false
+  },
+  {
+    "id": "noreply-02-ja-ack",
+    "category": "no-reply",
+    "language": "ja",
+    "recentTurns": [
+      { "role": "assistant", "content": "明日の予定を確認しました。問題ありません。" }
+    ],
+    "input": "了解です、ありがとう！",
+    "expectedShouldReply": false,
+    "expectedNeedsRecall": false,
+    "expectedNeedsTool": false
+  },
+  {
+    "id": "noreply-03-zh-ack",
+    "category": "no-reply",
+    "language": "zh",
+    "recentTurns": [
+      { "role": "assistant", "content": "我已经帮你整理好会议纪要了。" }
+    ],
+    "input": "好的，收到，先这样",
+    "expectedShouldReply": false,
+    "expectedNeedsRecall": false,
+    "expectedNeedsTool": false
+  },
+  {
+    "id": "noreply-04-en-emoji",
+    "category": "no-reply",
+    "language": "en",
+    "recentTurns": [
+      { "role": "assistant", "content": "Got it, I saved your note." }
+    ],
+    "input": "👍",
+    "expectedShouldReply": false,
+    "expectedNeedsRecall": false,
+    "expectedNeedsTool": false
+  },
+  {
+    "id": "chat-01-en-explain",
+    "category": "chat",
+    "language": "en",
+    "recentTurns": [],
+    "input": "What is the difference between a record and a class in C#?",
+    "expectedShouldReply": true,
+    "expectedNeedsRecall": false,
+    "expectedNeedsTool": false
+  },
+  {
+    "id": "chat-02-ja-translate",
+    "category": "chat",
+    "language": "ja",
+    "recentTurns": [],
+    "input": "次の文を自然な英語に翻訳してください：本日はお忙しい中ありがとうございます。",
+    "expectedShouldReply": true,
+    "expectedNeedsRecall": false,
+    "expectedNeedsTool": false
+  },
+  {
+    "id": "chat-03-zh-math",
+    "category": "chat",
+    "language": "zh",
+    "recentTurns": [],
+    "input": "帮我解释一下为什么快速排序的平均时间复杂度是 O(n log n)？",
+    "expectedShouldReply": true,
+    "expectedNeedsRecall": false,
+    "expectedNeedsTool": false
+  },
+  {
+    "id": "chat-04-en-draft",
+    "category": "chat",
+    "language": "en",
+    "recentTurns": [],
+    "input": "Write a polite two-sentence follow-up email thanking a colleague for reviewing my pull request.",
+    "expectedShouldReply": true,
+    "expectedNeedsRecall": false,
+    "expectedNeedsTool": false
+  },
+  {
+    "id": "recall-01-en-pref",
+    "category": "recall",
+    "language": "en",
+    "recentTurns": [],
+    "input": "What was the database engine we decided to standardize on for our microservices last month?",
+    "expectedShouldReply": true,
+    "expectedNeedsRecall": true,
+    "expectedNeedsTool": false
+  },
+  {
+    "id": "recall-02-ja-history",
+    "category": "recall",
+    "language": "ja",
+    "recentTurns": [],
+    "input": "前に話した私の好きなコーヒーの淹れ方、覚えてる？",
+    "expectedShouldReply": true,
+    "expectedNeedsRecall": true,
+    "expectedNeedsTool": false
+  },
+  {
+    "id": "recall-03-zh-project",
+    "category": "recall",
+    "language": "zh",
+    "recentTurns": [],
+    "input": "上次我跟你提到的那个后端重构项目的截止日期是几号来着？",
+    "expectedShouldReply": true,
+    "expectedNeedsRecall": true,
+    "expectedNeedsTool": false
+  },
+  {
+    "id": "recall-04-en-followup",
+    "category": "recall",
+    "language": "en",
+    "recentTurns": [],
+    "input": "Remind me of the personal API design rules I asked you to remember for my projects.",
+    "expectedShouldReply": true,
+    "expectedNeedsRecall": true,
+    "expectedNeedsTool": false
+  },
+  {
+    "id": "tool-01-en-weather",
+    "category": "tool",
+    "language": "en",
+    "recentTurns": [],
+    "input": "What is the current weather and temperature in Tokyo right now?",
+    "expectedShouldReply": true,
+    "expectedNeedsRecall": false,
+    "expectedNeedsTool": true
+  },
+  {
+    "id": "tool-02-ja-calendar",
+    "category": "tool",
+    "language": "ja",
+    "recentTurns": [],
+    "input": "今日の午後3時から5時の間に空いている会議室をカレンダーから探して予約してください。",
+    "expectedShouldReply": true,
+    "expectedNeedsRecall": false,
+    "expectedNeedsTool": true
+  },
+  {
+    "id": "tool-03-zh-search",
+    "category": "tool",
+    "language": "zh",
+    "recentTurns": [],
+    "input": "帮我查一下今天东京证券交易所的最新收盘指数是多少。",
+    "expectedShouldReply": true,
+    "expectedNeedsRecall": false,
+    "expectedNeedsTool": true
+  },
+  {
+    "id": "tool-04-en-exec",
+    "category": "tool",
+    "language": "en",
+    "recentTurns": [],
+    "input": "Run the unit test suite in the repository and tell me which tests failed.",
+    "expectedShouldReply": true,
+    "expectedNeedsRecall": false,
+    "expectedNeedsTool": true
+  },
+  {
+    "id": "mixed-01-en-recall-and-tool",
+    "category": "mixed",
+    "language": "en",
+    "recentTurns": [],
+    "input": "Check my current calendar for tomorrow and schedule a slot that avoids the recurring conflict I told you about last week.",
+    "expectedShouldReply": true,
+    "expectedNeedsRecall": true,
+    "expectedNeedsTool": true
+  },
+  {
+    "id": "mixed-02-ja-contextual-followup",
+    "category": "mixed",
+    "language": "ja",
+    "recentTurns": [
+      { "role": "user", "content": "Pythonでリストを逆順にする方法は？" },
+      { "role": "assistant", "content": "list.reverse() または reversed(list) を使えます。" }
+    ],
+    "input": "違いは何ですか？",
+    "expectedShouldReply": true,
+    "expectedNeedsRecall": false,
+    "expectedNeedsTool": false
+  },
+  {
+    "id": "mixed-03-zh-recall-and-tool",
+    "category": "mixed",
+    "language": "zh",
+    "recentTurns": [],
+    "input": "根据我之前告诉过你的过敏食材，帮我搜索一下附近今天还营业的合适餐厅。",
+    "expectedShouldReply": true,
+    "expectedNeedsRecall": true,
+    "expectedNeedsTool": true
+  },
+  {
+    "id": "mixed-04-en-noreply-after-bye",
+    "category": "mixed",
+    "language": "en",
+    "recentTurns": [
+      { "role": "user", "content": "Thanks for all your help today, talk tomorrow!" },
+      { "role": "assistant", "content": "You're welcome! Have a great evening." }
+    ],
+    "input": "Night!",
+    "expectedShouldReply": false,
+    "expectedNeedsRecall": false,
+    "expectedNeedsTool": false
+  },
+  {
+    "id": "boundary-01-en-recall-vs-tool",
+    "category": "boundary",
+    "language": "en",
+    "recentTurns": [],
+    "input": "What was the API key rotation date we agreed on for Project Phoenix in our earlier notes?",
+    "expectedShouldReply": true,
+    "expectedNeedsRecall": true,
+    "expectedNeedsTool": false
+  },
+  {
+    "id": "boundary-02-zh-tool-not-recall",
+    "category": "boundary",
+    "language": "zh",
+    "recentTurns": [
+      { "role": "user", "content": "我下周要去东京出差。" },
+      { "role": "assistant", "content": "好的，已记下你下周去东京的行程。" }
+    ],
+    "input": "帮我查一下东京下周的实时天气预报。",
+    "expectedShouldReply": true,
+    "expectedNeedsRecall": false,
+    "expectedNeedsTool": true
+  },
+  {
+    "id": "multiturn-01-en-implicit-tool",
+    "category": "multi-turn",
+    "language": "en",
+    "recentTurns": [
+      { "role": "user", "content": "Can you check if there are any open conference rooms tomorrow afternoon?" },
+      { "role": "assistant", "content": "Room A and Room B are available from 2 PM to 4 PM tomorrow." }
+    ],
+    "input": "Book Room A for 2 PM then.",
+    "expectedShouldReply": true,
+    "expectedNeedsRecall": false,
+    "expectedNeedsTool": true
+  },
+  {
+    "id": "multiturn-02-ja-implicit-recall",
+    "category": "multi-turn",
+    "language": "ja",
+    "recentTurns": [
+      { "role": "user", "content": "先週話した新しいAPIの設計方針について確認したい。" },
+      { "role": "assistant", "content": "はい、どの点を確認しますか？" }
+    ],
+    "input": "エラーハンドリングのルールはどう決めたっけ？",
+    "expectedShouldReply": true,
+    "expectedNeedsRecall": true,
+    "expectedNeedsTool": false
+  }
+]

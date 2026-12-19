@@ -263,7 +263,7 @@ public sealed class VKAIToolGenerator : IIncrementalGenerator
             ToolName: effectiveToolName,
             Description: effectiveDescription,
             Category: category,
-            Tags: tags,
+            Tags: new EquatableArray<string>(tags.ToImmutableArray()),
             IsReadOnly: isReadOnly,
             IsDestructive: isDestructive,
             IsIdempotent: isIdempotent,
@@ -271,7 +271,7 @@ public sealed class VKAIToolGenerator : IIncrementalGenerator
             IsConcurrencySafe: isConcurrencySafe,
             ApprovalMode: approvalMode,
             TimeoutMilliseconds: timeoutMs,
-            Parameters: parameters);
+            Parameters: new EquatableArray<ToolParameterInfo>(parameters.ToImmutableArray()));
     }
 
     private static void Execute(
@@ -346,7 +346,7 @@ public sealed class VKAIToolGenerator : IIncrementalGenerator
         {
             sb.AppendLine($"            Category = \"{EscapeString(target.Category!)}\",");
         }
-        if (target.Tags.Count > 0)
+        if (target.Tags.Length > 0)
         {
             var tagsCode = string.Join(", ", target.Tags.Select(t => $"\"{EscapeString(t)}\""));
             sb.AppendLine($"            Tags = [{tagsCode}],");

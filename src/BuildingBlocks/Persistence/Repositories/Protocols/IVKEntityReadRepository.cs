@@ -218,6 +218,7 @@ public interface IVKEntityReadRepository<TEntity> where TEntity : class
         int pageNumber = 1,
         int pageSize = 20,
         bool ascending = true,
+        Func<IQueryable<TEntity>, IQueryable<TEntity>>? include = null,
         VKQueryOptions? options = null,
         CancellationToken cancellationToken = default);
 
@@ -231,6 +232,7 @@ public interface IVKEntityReadRepository<TEntity> where TEntity : class
         int pageNumber = 1,
         int pageSize = 20,
         bool ascending = true,
+        Func<IQueryable<TEntity>, IQueryable<TEntity>>? include = null,
         VKQueryOptions? options = null,
         CancellationToken cancellationToken = default);
 

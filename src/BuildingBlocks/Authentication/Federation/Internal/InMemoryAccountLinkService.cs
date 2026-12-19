@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.Extensions.Options;
 using VK.Blocks.Authentication.Federation.Protocols;
 using VK.Blocks.Core;
 
@@ -13,9 +12,9 @@ namespace VK.Blocks.Authentication.Federation.Internal;
 /// <summary>
 /// A thread-safe, in-memory implementation of <see cref="IVKAccountLinkService"/> for local fallbacks.
 /// </summary>
-internal sealed class InMemoryAccountLinkService(IOptions<VKFederationOptions> options) : IVKAccountLinkService
+internal sealed class InMemoryAccountLinkService(VKFederationOptions options) : IVKAccountLinkService
 {
-    private readonly VKFederationOptions _options = VKGuard.NotNull(options).Value;
+    private readonly VKFederationOptions _options = VKGuard.NotNull(options);
     private readonly ConcurrentDictionary<(string, string), VKAccountLinkInfo> _externalMappings = new();
 
     /// <inheritdoc />

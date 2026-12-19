@@ -671,7 +671,7 @@ public sealed class VKPersistAggregateRepositoryGenerator : IIncrementalGenerato
         sb.AppendLine();
         sb.AppendLine("/// <summary>");
         sb.AppendLine("/// Automated Dependency Injection registrations for Source-Generated Aggregate Repositories.");
-        sb.AppendLine("/// Follows AP.02 (TryAdd only) and BB.03.");
+        sb.AppendLine("/// Follows AP.02 (Infrastructure Override via deterministic Replace) and BB.03.");
         sb.AppendLine("/// </summary>");
         sb.AppendLine("[global::System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]");
         sb.AppendLine("public static class GeneratedAggregateRepositoriesExtensions");
@@ -686,7 +686,7 @@ public sealed class VKPersistAggregateRepositoryGenerator : IIncrementalGenerato
 
         foreach (var info in validRepos)
         {
-            sb.AppendLine($"        services.AddScoped<{info.InterfaceFullName}, {info.ImplementationName}>();");
+            sb.AppendLine($"        services.Replace(ServiceDescriptor.Scoped<{info.InterfaceFullName}, {info.ImplementationName}>());");
         }
 
         sb.AppendLine();

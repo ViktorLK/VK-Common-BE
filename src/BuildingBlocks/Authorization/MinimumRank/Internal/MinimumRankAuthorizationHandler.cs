@@ -1,3 +1,4 @@
+using VK.Blocks.Authorization.Common.Diagnostics.Internal;
 using System;
 using System.Diagnostics;
 using System.Security.Claims;
@@ -5,7 +6,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using VK.Blocks.Authorization.Common.Shared;
 using VK.Blocks.Core;
 
@@ -17,7 +17,7 @@ namespace VK.Blocks.Authorization.MinimumRank.Internal;
 /// </summary>
 internal sealed class MinimumRankAuthorizationHandler(
     IVKRankProvider rankProvider,
-    IOptions<VKAuthorizationOptions> globalOptions,
+    VKAuthorizationOptions globalOptions,
     ILogger<MinimumRankAuthorizationHandler> logger,
     IVKAuthorizationAuditHook? auditHook = null)
     : AuthorizationHandler<VKMinimumRankRequirement>, IVKMinimumRankEvaluator
@@ -25,7 +25,7 @@ internal sealed class MinimumRankAuthorizationHandler(
     private static string PolicyName => MinimumRankConstants.FeatureName;
 
     private readonly IVKRankProvider _rankProvider = VKGuard.NotNull(rankProvider);
-    private readonly VKAuthorizationOptions _globalOptions = VKGuard.NotNull(globalOptions).Value;
+    private readonly VKAuthorizationOptions _globalOptions = VKGuard.NotNull(globalOptions);
     private readonly ILogger<MinimumRankAuthorizationHandler> _logger = VKGuard.NotNull(logger);
 
     /// <inheritdoc />

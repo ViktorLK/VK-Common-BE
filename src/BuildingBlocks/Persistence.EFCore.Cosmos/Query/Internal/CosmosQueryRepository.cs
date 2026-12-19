@@ -46,7 +46,7 @@ internal sealed class CosmosQueryRepository<T> : IVKCosmosQueryRepository<T> whe
                 else if (!queryOptions.EnableCrossPartitionQuery)
                 {
                     // Log warning if cross-partition query is not explicitly permitted and partition key is missing.
-                    CosmosLog.LogCrossPartitionQuery(_logger, _container.Id, query.QueryText);
+                    EFCoreCosmosDiagnostics.LogCrossPartitionQuery(_logger, _container.Id, query.QueryText);
                 }
 
                 if (queryOptions.MaxItemCount.HasValue)
@@ -57,7 +57,7 @@ internal sealed class CosmosQueryRepository<T> : IVKCosmosQueryRepository<T> whe
             else
             {
                 // Warn about cross partition query if no options provided.
-                CosmosLog.LogCrossPartitionQuery(_logger, _container.Id, query.QueryText);
+                EFCoreCosmosDiagnostics.LogCrossPartitionQuery(_logger, _container.Id, query.QueryText);
             }
 
             using var iterator = _container.GetItemQueryIterator<T>(query, requestOptions: requestOptions);
@@ -71,7 +71,7 @@ internal sealed class CosmosQueryRepository<T> : IVKCosmosQueryRepository<T> whe
                 totalRequestCharge += response.RequestCharge;
             }
 
-            CosmosLog.LogQueryCompleted(_logger, _container.Id, results.Count, totalRequestCharge);
+            EFCoreCosmosDiagnostics.LogQueryCompleted(_logger, _container.Id, results.Count, totalRequestCharge);
             return VKResult.Success<IReadOnlyList<T>>(results);
         }
         catch (Exception ex)

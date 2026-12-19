@@ -28,6 +28,8 @@ internal static class McpBacklogErrors
     public const string SprintScopeInvalid = "Backlog.Sprint.ScopeInvalid";
     public const string TransitionNoCommits = "Backlog.Transition.NoCommits";
     public const string TransitionBuildFailed = "Backlog.Transition.BuildFailed";
+    public const string DependencyMissing = "Backlog.Dependency.Missing";
+    public const string DependencyCycle = "Backlog.Dependency.Cycle";
 }
 
 internal static class BacklogConstants
@@ -89,6 +91,9 @@ internal sealed record BacklogFrontMatter
 
     [YamlMember(Alias = "parent")]
     public string? Parent { get; init; } // Parent feature/task ID or RFC (e.g. "#010" or "RFC-002")
+
+    [YamlMember(Alias = "depends_on")]
+    public List<string> DependsOn { get; init; } = []; // Prerequisite PBI IDs (e.g. ["#024", "#025"])
 
     [YamlMember(Alias = "legacy_id")]
     public string? LegacyId { get; init; } // Historical ID (e.g. "CORE-024")

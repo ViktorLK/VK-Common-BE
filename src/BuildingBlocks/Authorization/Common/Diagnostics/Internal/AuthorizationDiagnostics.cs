@@ -1,3 +1,5 @@
+using System.Net;
+using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
@@ -132,4 +134,196 @@ internal static partial class AuthorizationDiagnostics
             new KeyValuePair<string, object?>(VKAuthorizationDiagnosticsConstants.TagPolicyName, policyName),
             new KeyValuePair<string, object?>(VKAuthorizationDiagnosticsConstants.TagDecision, isAllowed ? "Allowed" : "Denied"));
     }
+
+    // --- Merged from DynamicPoliciesLog ---
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        EventId = 101,
+        Message = "Dynamic authorization succeeded for user {UserId} on requirement {RequirementName}. Operator: {Operator}.")]
+    internal static partial void LogDynamicAuthorizationSucceeded(
+        this ILogger logger,
+        string userId,
+        string requirementName,
+        string @operator);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        EventId = 102,
+        Message = "Dynamic authorization failed for user {UserId} on requirement {RequirementName}. Operator: {Operator}. Reason: {Reason}")]
+    internal static partial void LogDynamicAuthorizationFailed(
+        this ILogger logger,
+        string userId,
+        string requirementName,
+        string @operator,
+        string reason);
+
+    [LoggerMessage(
+        Level = LogLevel.Error,
+        EventId = 103,
+        Message = "VKError occurred during dynamic authorization check for user {UserId} on requirement {RequirementName}. Code: {ErrorCode}. Message: {ErrorMessage}")]
+    internal static partial void LogDynamicAuthorizationError(
+        this ILogger logger,
+        string userId,
+        string requirementName,
+        string errorCode,
+        string errorMessage);
+
+    // --- Merged from InternalNetworkLog ---
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Internal network check succeeded for user {UserId}. Source IP: {RemoteIp}. Policy: {PolicyName}.")]
+    internal static partial void LogInternalNetworkGranted(
+        this ILogger logger,
+        string userId,
+        IPAddress? remoteIp,
+        string policyName);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Internal network check denied for user {UserId}. IP {RemoteIp} is not in an allowed range. Policy: {PolicyName}.")]
+    internal static partial void LogInternalNetworkDenied(
+        this ILogger logger,
+        string userId,
+        IPAddress? remoteIp,
+        string policyName);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Internal network check failed for user {UserId}. Remote IP address could not be determined. Policy: {PolicyName}.")]
+    internal static partial void LogRemoteIpCouldNotBeDetermined(
+        this ILogger logger,
+        string userId,
+        string policyName);
+
+    // --- Merged from MinimumRankLog ---
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Minimum rank authorization succeeded for user {UserId}. User rank {UserRank} satisfies minimum {MinimumRank}.")]
+    internal static partial void LogAuthorizationSucceeded(
+        this ILogger logger,
+        string userId,
+        int userRank,
+        int minimumRank);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Minimum rank authorization failed for user {UserId}. User rank {UserRank} is below minimum {MinimumRank}.")]
+    internal static partial void LogAuthorizationFailed(
+        this ILogger logger,
+        string userId,
+        int userRank,
+        int minimumRank);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Minimum rank authorization failed for user {UserId}. Missing or invalid rank claim.")]
+    internal static partial void LogMissingRankClaim(
+        this ILogger logger,
+        string userId);
+
+    // --- Merged from PermissionsLog ---
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Permission '{permission}' granted to user {userId}.")]
+    internal static partial void LogPermissionGranted(
+        this ILogger logger,
+        string permission,
+        string userId);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Permission '{permission}' denied to user {userId}.")]
+    internal static partial void LogPermissionDenied(
+        this ILogger logger,
+        string permission,
+        string userId);
+
+    [LoggerMessage(
+        Level = LogLevel.Error,
+        Message = "Error occurred while checking permission '{permission}' for user {userId}: {errorCode} - {errorMessage}")]
+    internal static partial void LogPermissionCheckError(
+        this ILogger logger,
+        string permission,
+        string userId,
+        string errorCode,
+        string errorMessage);
+
+    // --- Merged from RolesLog ---
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Role '{Role}' granted to user {UserId}.")]
+    internal static partial void LogRoleGranted(
+        this ILogger logger,
+        string role,
+        string userId);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Access denied. User {UserId} is missing the required roles: {RequiredRoles}.")]
+    internal static partial void LogRolesDenied(
+        this ILogger logger,
+        string userId,
+        string requiredRoles);
+
+    // --- Merged from TenantIsolationLog ---
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Tenant isolation check succeeded for user {UserId}. User Tenant: {UserTenantId}. Target Tenant: {TargetTenantId}. Policy: {PolicyName}.")]
+    internal static partial void LogTenantCheckSucceeded(
+        this ILogger logger,
+        string userId,
+        string? userTenantId,
+        string? targetTenantId,
+        string policyName);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Tenant isolation mismatch for user {UserId}. User Tenant: {UserTenantId}. Target Tenant: {TargetTenantId}. Policy: {PolicyName}.")]
+    internal static partial void LogTenantCheckMismatch(
+        this ILogger logger,
+        string userId,
+        string? userTenantId,
+        string? targetTenantId,
+        string policyName);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Tenant isolation check failed for user {UserId}. Missing User Tenant ID. Policy: {PolicyName}.")]
+    internal static partial void LogTenantCheckMissingId(
+        this ILogger logger,
+        string userId,
+        string policyName);
+
+    [LoggerMessage(
+        Level = LogLevel.Error,
+        Message = "VKError occurred during tenant isolation check for user {UserId}. Policy: {PolicyName}. VKError: {ErrorCode} - {ErrorMessage}")]
+    internal static partial void LogTenantCheckError(
+        this ILogger logger,
+        string userId,
+        string policyName,
+        string errorCode,
+        string errorMessage);
+
+    // --- Merged from WorkingHoursLog ---
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Working hours authorization succeeded for user {UserId}. Current time {Now} is within window {Start}-{End}. Policy: {PolicyName}.")]
+    internal static partial void LogAuthorizationSucceeded(
+        this ILogger logger,
+        string userId,
+        TimeOnly now,
+        TimeOnly start,
+        TimeOnly end,
+        string policyName);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Working hours authorization failed for user {UserId}. Current time {Now} is outside window {Start}-{End}. Policy: {PolicyName}.")]
+    internal static partial void LogAuthorizationFailed(
+        this ILogger logger,
+        string userId,
+        TimeOnly now,
+        TimeOnly start,
+        TimeOnly end,
+        string policyName);
 }

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -114,7 +114,8 @@ internal static class BoardGenerator
                 var catText = string.IsNullOrEmpty(fm.Category) ? fm.Type : fm.Category;
                 var pts = fm.Points.HasValue ? $"{fm.Points} pts" : "-";
                 var rdy = fm.Ready ? "✅" : "—";
-                sb.AppendLine($"| [{fm.Id}]({relPath}) | {pIcon} | {pts} | {rdy} | `{catText}` | `{fm.Status}` | {fm.Title} | {sprintText} |");
+                var depsSuffix = fm.DependsOn.Count > 0 ? $" *(deps: {string.Join(", ", fm.DependsOn)})*" : string.Empty;
+                sb.AppendLine($"| [{fm.Id}]({relPath}) | {pIcon} | {pts} | {rdy} | `{catText}` | `{fm.Status}` | {fm.Title}{depsSuffix} | {sprintText} |");
             }
             sb.AppendLine();
         }

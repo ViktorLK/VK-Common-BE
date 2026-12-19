@@ -78,7 +78,7 @@ internal sealed class CosmosServerSideManager : IVKCosmosServerSideManager
                 parameters,
                 cancellationToken: ct).ConfigureAwait(false);
 
-            CosmosLog.LogStoredProcedureExecuted(_logger, id, containerName, response.RequestCharge);
+            EFCoreCosmosDiagnostics.LogStoredProcedureExecuted(_logger, id, containerName, response.RequestCharge);
             return VKResult.Success(response.Resource);
         }
         catch (Exception ex)

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -35,6 +35,7 @@ internal sealed partial class McpTools
         [Description("Initial status: 'todo' or 'icebox'.")] string status = "todo",
         [Description("Story Points (Fibonacci: 1, 2, 3, 5, 8, 13). Optional.")] int? points = null,
         [Description("Estimated effort in hours (optional legacy).")] int? estimate = null,
+        [Description("Comma-separated prerequisite PBI IDs (optional, e.g., '#024,#025').")] string? dependsOn = null,
         CancellationToken ct = default)
     {
         try
@@ -129,6 +130,8 @@ internal sealed partial class McpTools
 {dodText}
 """;
 
+            var parsedDependsOn = ParseDependencyIds(dependsOn);
+
             var candidateFm = new BacklogFrontMatter
             {
                 Id = taskId,
@@ -136,6 +139,7 @@ internal sealed partial class McpTools
                 Module = parentModule,
                 Category = normalizedCategory,
                 Parent = parent,
+                DependsOn = parsedDependsOn,
                 LegacyId = null,
                 Type = normalizedCategory == "debt" ? "debt" : "feature",
                 Priority = normalizedPriority,
@@ -179,6 +183,7 @@ internal sealed partial class McpTools
         [Description("Relative rank within priority (lower number = higher priority). Optional.")] int? rank = null,
         [Description("Updated priority level: 'P0', 'P1', 'P2', 'P3'. Optional.")] string? priority = null,
         [Description("Whether to evaluate DoR and mark as Ready (true/false). Optional.")] bool? markReady = null,
+        [Description("Comma-separated prerequisite PBI IDs to replace depends_on (optional, e.g., '#024,#025'; pass 'none' to clear).")] string? dependsOn = null,
         CancellationToken ct = default)
     {
         try
@@ -228,12 +233,18 @@ internal sealed partial class McpTools
                 var updatedPriority = normalizedPriority ?? item.FrontMatter.Priority;
                 var updatedPoints = points ?? item.FrontMatter.Points;
                 var updatedRank = rank ?? item.FrontMatter.Rank;
+                var updatedDependsOn = dependsOn is null
+                    ? item.FrontMatter.DependsOn
+                    : string.Equals(dependsOn.Trim(), "none", StringComparison.OrdinalIgnoreCase)
+                        ? []
+                        : ParseDependencyIds(dependsOn);
 
                 var updatedFm = item.FrontMatter with
                 {
                     Points = updatedPoints,
                     Rank = updatedRank,
-                    Priority = updatedPriority
+                    Priority = updatedPriority,
+                    DependsOn = updatedDependsOn
                 };
 
                 var (isReady, deficiencies) = BacklogRepository.EvaluateDoR(updatedFm, item.BodyMarkdown);
@@ -480,6 +491,7 @@ internal sealed partial class McpTools
 
             var issues = new List<string>();
             var seenIds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var dependencyGraph = new Dictionary<string, (string RelPath, List<string> DependsOn)>(StringComparer.OrdinalIgnoreCase);
 
             foreach (var file in files)
             {
@@ -505,6 +517,10 @@ internal sealed partial class McpTools
                     else
                     {
                         seenIds[fm.Id] = rel;
+                        if (fm.DependsOn.Count > 0)
+                        {
+                            dependencyGraph[fm.Id] = (rel, fm.DependsOn);
+                        }
                     }
 
                     // Check filename matches ID
@@ -572,6 +588,8 @@ internal sealed partial class McpTools
                 }
             }
 
+            ValidateDependencies(seenIds, dependencyGraph, issues);
+
             if (issues.Count == 0)
             {
                 return $"✅ [VKBeBacklogLint] All {files.Count} backlog items comply with front-matter standards. Zero defects.";
@@ -588,6 +606,83 @@ internal sealed partial class McpTools
     // ==========================================
     // 2. Sprint Lifecycle Operations
     // ==========================================
+
+    private static List<string> ParseDependencyIds(string? dependsOn)
+    {
+        if (string.IsNullOrWhiteSpace(dependsOn))
+        {
+            return [];
+        }
+
+        return dependsOn
+            .Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(d => d.StartsWith("#", StringComparison.Ordinal) ? d : $"#{d}")
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    private static void ValidateDependencies(
+        Dictionary<string, string> seenIds,
+        Dictionary<string, (string RelPath, List<string> DependsOn)> dependencyGraph,
+        List<string> issues)
+    {
+        foreach (var (id, (rel, deps)) in dependencyGraph)
+        {
+            foreach (var dep in deps)
+            {
+                if (string.Equals(id, dep, StringComparison.OrdinalIgnoreCase))
+                {
+                    issues.Add($"❌ [{McpBacklogErrors.DependencyCycle}] {rel}: Task '{id}' cannot depend on itself.");
+                }
+                else if (!seenIds.ContainsKey(dep))
+                {
+                    issues.Add($"❌ [{McpBacklogErrors.DependencyMissing}] {rel}: Task '{id}' depends on non-existent PBI '{dep}'.");
+                }
+            }
+        }
+
+        // Cycle detection via 3-color DFS (0 = unvisited, 1 = visiting, 2 = visited)
+        var state = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var node in dependencyGraph.Keys)
+        {
+            if (state.GetValueOrDefault(node) == 0 && HasCycle(node, dependencyGraph, state))
+            {
+                var rel = dependencyGraph[node].RelPath;
+                issues.Add($"❌ [{McpBacklogErrors.DependencyCycle}] {rel}: Circular dependency detected involving '{node}'.");
+            }
+        }
+    }
+
+    private static bool HasCycle(
+        string node,
+        Dictionary<string, (string RelPath, List<string> DependsOn)> graph,
+        Dictionary<string, int> state)
+    {
+        state[node] = 1;
+        if (graph.TryGetValue(node, out var entry))
+        {
+            foreach (var dep in entry.DependsOn)
+            {
+                if (string.Equals(dep, node, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue; // Self-cycle already reported above
+                }
+
+                var depState = state.GetValueOrDefault(dep);
+                if (depState == 1)
+                {
+                    return true;
+                }
+                if (depState == 0 && graph.ContainsKey(dep) && HasCycle(dep, graph, state))
+                {
+                    return true;
+                }
+            }
+        }
+
+        state[node] = 2;
+        return false;
+    }
 
     [McpServerTool] // [ARCH-07]
     [Description("Starts a new personal Sprint (default 7 days) with a goal and committed task IDs, creating docs/07-Backlogs/_sprints/S-{Year}-{Week}.md.")]

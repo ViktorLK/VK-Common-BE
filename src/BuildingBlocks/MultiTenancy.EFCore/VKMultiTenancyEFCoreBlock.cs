@@ -13,7 +13,7 @@ namespace VK.Blocks.MultiTenancy.EFCore;
 /// Follows BB.02, AP.01, AP.02.
 /// </summary>
 [ExcludeFromCodeCoverage(Justification = "Marker type used for dependency resolution and metadata; contains no business logic.")]
-[VKBlockMarker(Dependencies = [typeof(VKMultiTenancyBlock), typeof(VKPersistenceEFCoreBlock)], Toggleable = false)]
+[VKBlockMarker(Dependencies = [typeof(VKMultiTenancyBlock), typeof(VKPersistenceEFCoreBlock)])]
 public sealed partial class VKMultiTenancyEFCoreBlock
 {
     static partial void RegisterBlockCustom(IVKMultiTenancyEFCoreBuilder builder)

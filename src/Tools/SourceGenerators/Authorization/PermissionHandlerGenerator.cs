@@ -110,7 +110,6 @@ public sealed class PermissionHandlerGenerator : IIncrementalGenerator
         sb.AppendLine("using System.Security.Claims;");
         sb.AppendLine("using System.Threading;");
         sb.AppendLine("using System.Threading.Tasks;");
-        sb.AppendLine("using Microsoft.Extensions.Options;");
         sb.AppendLine("using VK.Blocks.Authorization;");
         sb.AppendLine("using VK.Blocks.Core;");
         sb.AppendLine();
@@ -130,7 +129,7 @@ public sealed class PermissionHandlerGenerator : IIncrementalGenerator
         }
         else
         {
-            sb.AppendLine($"    public sealed class {className}(IOptions<VKAuthorizationOptions> options) : IVKPermissionProvider");
+            sb.AppendLine($"    public sealed class {className}(VKAuthorizationOptions options) : IVKPermissionProvider");
         }
 
         sb.AppendLine("    {");
@@ -141,7 +140,7 @@ public sealed class PermissionHandlerGenerator : IIncrementalGenerator
         }
         else
         {
-            sb.AppendLine("        private readonly VKAuthorizationOptions _options = options.Value;");
+            sb.AppendLine("        private readonly VKAuthorizationOptions _options = options;");
         }
 
         sb.AppendLine();

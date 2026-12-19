@@ -5,7 +5,6 @@ using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using VK.Blocks.Authentication.Common.Diagnostics.Internal;
@@ -18,11 +17,11 @@ namespace VK.Blocks.Authentication.Jwt.Internal;
 /// Uses the modern <see cref="JsonWebTokenHandler"/> for high-performance validation.
 /// </summary>
 internal sealed class JwtAuthenticationService(
-    IOptions<VKJwtOptions> options,
+    VKJwtOptions options,
     ILogger<JwtAuthenticationService> logger,
     IVKJwtRevocationProvider revocationProvider) : IVKJwtAuthService
 {
-    private readonly VKJwtOptions _options = VKGuard.NotNull(options).Value;
+    private readonly VKJwtOptions _options = VKGuard.NotNull(options);
     private readonly ILogger<JwtAuthenticationService> _logger = VKGuard.NotNull(logger);
     private readonly IVKJwtRevocationProvider _revocationProvider = VKGuard.NotNull(revocationProvider);
     private readonly JsonWebTokenHandler _tokenHandler = new();

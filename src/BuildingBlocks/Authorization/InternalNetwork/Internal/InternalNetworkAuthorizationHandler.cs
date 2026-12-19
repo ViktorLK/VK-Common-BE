@@ -1,3 +1,4 @@
+using VK.Blocks.Authorization.Common.Diagnostics.Internal;
 using System;
 using System.Diagnostics;
 using System.Linq;
@@ -7,7 +8,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using VK.Blocks.Authorization.Common.Shared;
 using VK.Blocks.Core;
 
@@ -20,8 +20,8 @@ namespace VK.Blocks.Authorization.InternalNetwork.Internal;
 /// </summary>
 internal sealed class InternalNetworkAuthorizationHandler(
     IVKIpAddressProvider ipAddressProvider,
-    IOptions<VKAuthorizationOptions> globalOptions,
-    IOptions<VKInternalNetworkOptions> networkOptions,
+    VKAuthorizationOptions globalOptions,
+    VKInternalNetworkOptions networkOptions,
     ILogger<InternalNetworkAuthorizationHandler> logger,
     IVKAuthorizationAuditHook? auditHook = null)
     : AuthorizationHandler<VKInternalNetworkRequirement>, IVKInternalNetworkEvaluator
@@ -29,8 +29,8 @@ internal sealed class InternalNetworkAuthorizationHandler(
     private static string PolicyName => InternalNetworkConstants.FeatureName;
 
     private readonly IVKIpAddressProvider _ipAddressProvider = VKGuard.NotNull(ipAddressProvider);
-    private readonly VKAuthorizationOptions _globalOptions = VKGuard.NotNull(globalOptions).Value;
-    private readonly VKInternalNetworkOptions _networkOptions = VKGuard.NotNull(networkOptions).Value;
+    private readonly VKAuthorizationOptions _globalOptions = VKGuard.NotNull(globalOptions);
+    private readonly VKInternalNetworkOptions _networkOptions = VKGuard.NotNull(networkOptions);
     private readonly ILogger<InternalNetworkAuthorizationHandler> _logger = VKGuard.NotNull(logger);
 
     /// <inheritdoc />

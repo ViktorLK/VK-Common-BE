@@ -1,18 +1,17 @@
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.Extensions.Options;
 
 
 namespace VK.Blocks.Authorization.MinimumRank.Internal;
 
 /// <inheritdoc />
 internal sealed class DefaultRankProvider(
-    IOptions<VKMinimumRankOptions> options,
-    IOptions<VKAuthorizationOptions> globalOptions) : IVKRankProvider
+    VKMinimumRankOptions options,
+    VKAuthorizationOptions globalOptions) : IVKRankProvider
 {
-    private readonly VKMinimumRankOptions _options = options.Value;
-    private readonly VKAuthorizationOptions _globalOptions = globalOptions.Value;
+    private readonly VKMinimumRankOptions _options = options;
+    private readonly VKAuthorizationOptions _globalOptions = globalOptions;
 
     /// <inheritdoc />
     public ValueTask<string?> GetRankAsync(ClaimsPrincipal user, CancellationToken ct = default)

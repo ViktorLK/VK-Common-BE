@@ -3,7 +3,6 @@ using System.Security.Claims;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
-using Microsoft.Extensions.Options;
 using VK.Blocks.Authentication.Cookies.Protocols;
 using VK.Blocks.Core;
 
@@ -14,10 +13,10 @@ namespace VK.Blocks.Authentication.Cookies.Internal;
 /// </summary>
 internal sealed class CookieSessionTicketStore(
     IVKSessionStore sessionStore,
-    IOptions<VKCookieOptions> options) : ITicketStore
+    VKCookieOptions options) : ITicketStore
 {
     private readonly IVKSessionStore _sessionStore = VKGuard.NotNull(sessionStore);
-    private readonly VKCookieOptions _options = VKGuard.NotNull(options).Value;
+    private readonly VKCookieOptions _options = VKGuard.NotNull(options);
     private readonly TicketSerializer _serializer = TicketSerializer.Default;
 
     /// <inheritdoc />

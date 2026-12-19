@@ -2,7 +2,6 @@ using System;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using Microsoft.Extensions.Options;
 using VK.Blocks.Core;
 
 namespace VK.Blocks.Persistence.EFCore.Pagination.Internal;
@@ -39,14 +38,14 @@ internal sealed class SecureCursorSerializer : IVKCursorSerializer
     /// <param name="jsonSerializer">The JSON serializer.</param>
     /// <param name="timeProvider">The time provider for expiry checks. Defaults to <see cref="TimeProvider.System"/>.</param>
     public SecureCursorSerializer(
-        IOptions<VKPaginationOptions> options,
+        VKPaginationOptions options,
         IVKJsonSerializer jsonSerializer,
         TimeProvider? timeProvider = null)
     {
         VKGuard.NotNull(options);
         _jsonSerializer = VKGuard.NotNull(jsonSerializer);
 
-        var signingKey = options.Value.SigningKey;
+        var signingKey = options.SigningKey;
         if (string.IsNullOrWhiteSpace(signingKey))
         {
             throw new InvalidOperationException(
@@ -54,7 +53,7 @@ internal sealed class SecureCursorSerializer : IVKCursorSerializer
         }
 
         _signingKey = Encoding.UTF8.GetBytes(signingKey);
-        _defaultExpiry = options.Value.DefaultExpiry;
+        _defaultExpiry = options.DefaultExpiry;
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
 

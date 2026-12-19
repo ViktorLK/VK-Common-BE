@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using VK.Blocks.Core;
 using Microsoft.AspNetCore.Authorization;
@@ -13,7 +14,7 @@ namespace VK.Blocks.Authorization;
 /// A marker type for the VK.Blocks.Authorization building block.
 /// </summary>
 [ExcludeFromCodeCoverage]
-[VKBlockMarker(Dependencies = [typeof(VKCoreBlock)])]
+[VKBlockMarker(Dependencies = [typeof(VKCoreBlock)], Toggleable = true)]
 public sealed partial class VKAuthorizationBlock
 {
 
@@ -31,6 +32,19 @@ public sealed partial class VKAuthorizationBlock
         // 3. Register custom handlers discovered by Source Generator
         services.AddGeneratedAuthorizationHandlers();
 
+    }
+
+    static partial void ValidateBlockCustom(VKAuthorizationOptions options, List<string> failures)
+    {
+        if (string.IsNullOrWhiteSpace(options.RoleClaimType))
+        {
+            failures.Add("RoleClaimType must not be null or whitespace.");
+        }
+
+        if (options.SuperAdminRole is { Length: > 0 } && string.IsNullOrWhiteSpace(options.SuperAdminRole))
+        {
+            failures.Add("SuperAdminRole must not be whitespace.");
+        }
     }
 
 }

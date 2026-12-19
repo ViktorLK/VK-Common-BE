@@ -5,6 +5,7 @@ namespace VK.Blocks.Persistence.EFCore.Sqlite;
 /// <summary>
 /// Configuration options for the SQLite persistence layer.
 /// </summary>
+[VKOptions]
 public sealed partial record VKPersistenceEFCoreSqliteOptions : IVKBlockOptions
 {
     /// <summary>

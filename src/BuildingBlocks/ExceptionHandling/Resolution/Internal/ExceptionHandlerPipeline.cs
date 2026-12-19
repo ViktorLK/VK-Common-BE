@@ -4,7 +4,6 @@ using System.Diagnostics.Metrics;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using VK.Blocks.Core;
 using VK.Blocks.ExceptionHandling.Common.Diagnostics.Internal;
 
@@ -27,11 +26,11 @@ internal sealed class ExceptionHandlerPipeline : IVKExceptionHandlerPipeline
     public ExceptionHandlerPipeline(
         IEnumerable<IVKExceptionHandler> handlers,
         ILogger<ExceptionHandlerPipeline> logger,
-        IOptions<VKResolutionOptions> options)
+        VKResolutionOptions options)
     {
         _handlers = VKGuard.NotNull(handlers);
         _logger = VKGuard.NotNull(logger);
-        _options = VKGuard.NotNull(options).Value;
+        _options = VKGuard.NotNull(options);
     }
 
     public async ValueTask<VKResult<VKExceptionContext>> HandleAsync(VKExceptionContext context, CancellationToken ct)

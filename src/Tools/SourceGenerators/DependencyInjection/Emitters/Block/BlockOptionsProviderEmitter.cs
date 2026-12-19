@@ -13,7 +13,6 @@ internal static class BlockOptionsProviderEmitter
         var optionsClassName = $"VK{target.BlockName}Options";
 
         var sb = SourceCodeBuilder.CreateWithHeader();
-        sb.AppendLine("using Microsoft.Extensions.Options;");
         sb.AppendLine("using VK.Blocks.Core;");
         sb.AppendLine();
         sb.AppendLine($"namespace {target.Namespace};");
@@ -27,11 +26,11 @@ internal static class BlockOptionsProviderEmitter
         sb.AppendLine($"/// Automatically generated default implementation of <see cref=\"{interfaceName}\"/>.");
         sb.AppendLine("/// </summary>");
         sb.AppendLine("[global::System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = \"Source-generated options provider boilerplate.\")]");
-        sb.AppendLine($"internal sealed class {implementationName}(IOptions<{optionsClassName}> options) : {interfaceName}");
+        sb.AppendLine($"internal sealed class {implementationName}({optionsClassName} options) : {interfaceName}");
         sb.AppendLine("{");
-        sb.AppendLine($"    private readonly IOptions<{optionsClassName}> _options = options;");
+        sb.AppendLine($"    private readonly {optionsClassName} _options = options;");
         sb.AppendLine();
-        sb.AppendLine($"    public {optionsClassName} GetOptions() => _options.Value;");
+        sb.AppendLine($"    public {optionsClassName} GetOptions() => _options;");
         sb.AppendLine("}");
 
         ctx.AddSource($"{interfaceName}.g.cs", sb.ToString());

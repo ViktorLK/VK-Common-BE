@@ -3,7 +3,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using VK.Blocks.Core;
 
 namespace VK.Blocks.Caching.ObjectCache.Internal;
@@ -16,13 +15,13 @@ internal sealed class DefaultCacheBlock(
     HybridCache hybridCache,
     IVKCacheKeyBuilder keyBuilder,
     IVKDistributedLockProvider lockProvider,
-    IOptions<VKCachingOptions> cachingOptions,
+    VKCachingOptions cachingOptions,
     ILogger<DefaultCacheBlock> logger) : IVKCacheBlock
 {
     private readonly HybridCache _hybridCache = VKGuard.NotNull(hybridCache);
     private readonly IVKCacheKeyBuilder _keyBuilder = VKGuard.NotNull(keyBuilder);
     private readonly IVKDistributedLockProvider _lockProvider = VKGuard.NotNull(lockProvider);
-    private readonly VKCachingOptions _options = VKGuard.NotNull(cachingOptions).Value;
+    private readonly VKCachingOptions _options = VKGuard.NotNull(cachingOptions);
     private readonly ILogger<DefaultCacheBlock> _logger = VKGuard.NotNull(logger);
 
     /// <inheritdoc />

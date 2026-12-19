@@ -6,7 +6,6 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using VK.Blocks.Authentication.Common.Diagnostics.Internal;
 using VK.Blocks.Core;
 
@@ -19,14 +18,14 @@ internal sealed class ApiKeyValidator(
     IVKApiKeyStore apiKeyStore,
     IVKApiKeyRevocationProvider revocationProvider,
     IVKApiKeyRateLimiter rateLimiter,
-    IOptions<VKApiKeyOptions> options,
+    VKApiKeyOptions options,
     TimeProvider timeProvider,
     ILogger<ApiKeyValidator> logger)
 {
     private readonly IVKApiKeyStore _apiKeyStore = VKGuard.NotNull(apiKeyStore);
     private readonly IVKApiKeyRevocationProvider _revocationProvider = VKGuard.NotNull(revocationProvider);
     private readonly IVKApiKeyRateLimiter _rateLimiter = VKGuard.NotNull(rateLimiter);
-    private readonly VKApiKeyOptions _options = VKGuard.NotNull(options).Value;
+    private readonly VKApiKeyOptions _options = VKGuard.NotNull(options);
     private readonly TimeProvider _timeProvider = VKGuard.NotNull(timeProvider);
     private readonly ILogger<ApiKeyValidator> _logger = VKGuard.NotNull(logger);
 

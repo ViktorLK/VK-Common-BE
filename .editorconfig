@@ -301,9 +301,11 @@ dotnet_diagnostic.VK0003.severity = warning   # CS.06: IVKGuidGenerator over Gui
 dotnet_diagnostic.VK0004.severity = warning   # CS.06: IVKJsonSerializer over JsonSerializer
 dotnet_diagnostic.VK0005.severity = warning   # CS.03: Prohibit sync-over-async (.Result/.Wait/.GetResult)
 dotnet_diagnostic.VK0006.severity = warning   # AP.01: Prohibit default! property initializers
+dotnet_diagnostic.VK0007.severity = warning   # AP.04: Direct IVKBlockOptions injection (ADR-021)
 
 [**/*Tests.cs]
 # xUnit1030: Do not use ConfigureAwait(false) in test methods
 dotnet_diagnostic.xUnit1030.severity = error
 dotnet_diagnostic.CA2007.severity = none
+dotnet_diagnostic.VK0007.severity = none
 

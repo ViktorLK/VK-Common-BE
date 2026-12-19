@@ -11,7 +11,7 @@ namespace VK.Blocks.Identity;
 /// Follows [BB.02].
 /// </summary>
 [ExcludeFromCodeCoverage(Justification = "Marker type used for dependency resolution and metadata; contains no business logic.")]
-[VKBlockMarker(Dependencies = [typeof(VKCoreBlock)], Toggleable = false)]
+[VKBlockMarker(Dependencies = [typeof(VKCoreBlock)])]
 public sealed partial class VKIdentityBlock
 {
     static partial void RegisterBlockCustom(IVKIdentityBuilder builder)

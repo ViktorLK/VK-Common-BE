@@ -93,4 +93,16 @@ internal static class VKAnalyzerDescriptors
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
         description: "Non-nullable properties must use the 'required' keyword, constructor initialization, or an explicit default value instead of suppressing nullability with 'default!'.");
+
+    /// <summary>
+    /// VK0007: IVKBlockOptions implementations must be injected directly instead of wrapped in IOptions&lt;T&gt; or IOptionsSnapshot&lt;T&gt; (AP.04, ADR-021).
+    /// </summary>
+    public static readonly DiagnosticDescriptor WrappedBlockOptionsUsage = new(
+        id: "VK0007",
+        title: "Inject block options directly instead of IOptions wrapper",
+        messageFormat: "Inject '{1}' directly instead of '{0}' per AP.04 (ADR-021)",
+        category: DesignCategory,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "BuildingBlock consumers and services must inject IVKBlockOptions implementations directly instead of wrapping them in IOptions<T> or IOptionsSnapshot<T>.");
 }
