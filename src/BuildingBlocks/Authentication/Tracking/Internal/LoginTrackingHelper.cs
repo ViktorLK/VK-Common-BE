@@ -2,7 +2,6 @@ using System;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using VK.Blocks.Authentication.Tracking.Protocols;
 using VK.Blocks.Authentication.Common.Diagnostics.Internal;
 using VK.Blocks.Core;
@@ -14,11 +13,11 @@ namespace VK.Blocks.Authentication.Tracking.Internal;
 /// </summary>
 internal sealed class LoginTrackingHelper(
     IVKLoginTracker loginTracker,
-    IOptions<VKTrackingOptions> options,
+    VKTrackingOptions options,
     ILogger<LoginTrackingHelper> logger)
 {
     private readonly IVKLoginTracker _loginTracker = VKGuard.NotNull(loginTracker);
-    private readonly VKTrackingOptions _options = VKGuard.NotNull(options).Value;
+    private readonly VKTrackingOptions _options = VKGuard.NotNull(options);
     private readonly ILogger<LoginTrackingHelper> _logger = VKGuard.NotNull(logger);
 
     /// <summary>

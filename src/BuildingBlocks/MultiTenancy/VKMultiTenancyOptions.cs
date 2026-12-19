@@ -8,6 +8,7 @@ namespace VK.Blocks.MultiTenancy;
 /// <summary>
 /// Top-level configuration options for the multi-tenancy module.
 /// </summary>
+[VKOptions]
 public sealed partial record VKMultiTenancyOptions : IVKBlockOptions
 {
     /// <summary>

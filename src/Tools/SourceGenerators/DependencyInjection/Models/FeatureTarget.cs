@@ -1,4 +1,4 @@
-using System.Collections.Immutable;
+using VK.Tools.SourceGenerators.Utilities;
 
 namespace VK.Tools.SourceGenerators.DependencyInjection.Models;
 
@@ -8,8 +8,13 @@ internal sealed record FeatureTarget(
     FeatureParentInfo Parent,
     int ArgsGenerationMode,
     bool RegisterByDefault,
-    ImmutableArray<PropertyTarget> Properties,
-    ArgsBaseInfo? ArgsBase = null);
+    EquatableArray<PropertyTarget> Properties,
+    ArgsBaseInfo? ArgsBase = null,
+    bool IsManualExtensionsClassNonPartial = false,
+    bool HasManualAddMethod = false,
+    bool HasManualDefaultFeatures = false,
+    bool HasBlockMarkerType = false,
+    bool HasManualWithDefaultFeatures = false);
 
 internal sealed record FeatureIdentity(
     string Namespace,

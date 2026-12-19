@@ -7,6 +7,7 @@ namespace VK.Blocks.Resilience;
 /// Configuration options for the circuit breaker feature slice.
 /// Follows [AP.01], [BB.05].
 /// </summary>
+[VKOptions]
 public sealed partial record VKCircuitBreakerOptions : IVKBlockOptions
 {
     /// <summary>
@@ -33,4 +34,19 @@ public sealed partial record VKCircuitBreakerOptions : IVKBlockOptions
     /// Gets the sampling duration window for tracking failures.
     /// </summary>
     public TimeSpan SamplingDuration { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// Gets the consecutive failure threshold after which the circuit immediately opens.
+    /// </summary>
+    public int ConsecutiveFailureThreshold { get; init; } = 5;
+
+    /// <summary>
+    /// Gets the call duration threshold above which an execution is classified as slow.
+    /// </summary>
+    public TimeSpan SlowCallDurationThreshold { get; init; } = TimeSpan.FromSeconds(15);
+
+    /// <summary>
+    /// Gets the slow-call ratio (0.0 to 1.0) above which the circuit opens once minimum throughput is reached.
+    /// </summary>
+    public double SlowCallRateThreshold { get; init; } = 1.0;
 }

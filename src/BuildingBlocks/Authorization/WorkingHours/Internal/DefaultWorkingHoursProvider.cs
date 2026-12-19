@@ -2,7 +2,6 @@ using System;
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.Extensions.Options;
 
 
 namespace VK.Blocks.Authorization.WorkingHours.Internal;
@@ -11,10 +10,10 @@ namespace VK.Blocks.Authorization.WorkingHours.Internal;
 /// Default implementation of <see cref="IVKWorkingHoursProvider"/> that uses global configuration.
 /// </summary>
 internal sealed class DefaultWorkingHoursProvider(
-    IOptions<VKWorkingHoursOptions> options)
+    VKWorkingHoursOptions options)
     : IVKWorkingHoursProvider
 {
-    private readonly VKWorkingHoursOptions _options = options.Value;
+    private readonly VKWorkingHoursOptions _options = options;
 
     /// <inheritdoc />
     public ValueTask<(TimeOnly Start, TimeOnly End)?> GetWorkingHoursAsync(

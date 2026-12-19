@@ -24,7 +24,6 @@ internal static class FeatureOptionsProviderEmitter
         var argsNamespace = assemblyName ?? target.Options.FullNamespace;
 
         var sb = SourceCodeBuilder.CreateWithHeader();
-        sb.AppendLine("using Microsoft.Extensions.Options;");
         sb.AppendLine("using VK.Blocks.Core;");
         sb.AppendLine($"using {argsNamespace};");
         if (argsNamespace != target.Options.FullNamespace)
@@ -40,12 +39,12 @@ internal static class FeatureOptionsProviderEmitter
         sb.AppendLine("}");
         sb.AppendLine();
         sb.AppendLine("[global::System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = \"Source-generated options provider boilerplate.\")]");
-        sb.AppendLine($"internal sealed class {implementationName}(IOptions<{target.Options.ClassName}> options) : {interfaceName}");
+        sb.AppendLine($"internal sealed class {implementationName}({target.Options.ClassName} options) : {interfaceName}");
         sb.AppendLine("{");
-        sb.AppendLine($"    private readonly IOptions<{target.Options.ClassName}> _options = options;");
+        sb.AppendLine($"    private readonly {target.Options.ClassName} _options = options;");
         sb.AppendLine();
-        sb.AppendLine($"    public {target.Options.ClassName} GetOptions() => _options.Value;");
-        sb.AppendLine($"    public {target.Options.ClassName} GetOptions({argsName}? args = null) => args.Merge(_options.Value);");
+        sb.AppendLine($"    public {target.Options.ClassName} GetOptions() => _options;");
+        sb.AppendLine($"    public {target.Options.ClassName} GetOptions({argsName}? args = null) => args.Merge(_options);");
         sb.AppendLine("}");
 
         ctx.AddSource($"{interfaceName}.g.cs", sb.ToString());

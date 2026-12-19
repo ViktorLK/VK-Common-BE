@@ -171,7 +171,7 @@ await repository.ExecuteDeleteAsync(
 
 **✅ 実装済み**
 
-- ~~**Robust Cursor Implementation**~~: `ICursorSerializer` インターフェースの導入により、カーソルのバージョン管理・HMAC-SHA256 署名・有効期限管理を実装済み。([ADR-009](/docs/02-ArchitectureDecisionRecords/EFCore/adr-009-cursor-serializer-abstraction.md))
+- ~~**Robust Cursor Implementation**~~: `ICursorSerializer` インターフェースの導入により、カーソルのバージョン管理・HMAC-SHA256 署名・有効期限管理を実装済み。([ADR-009](/docs/04-ArchitectureDecisionRecords/EFCore/adr-009-cursor-serializer-abstraction.md))
 
 **📋 計画中**
 

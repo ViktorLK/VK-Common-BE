@@ -1,3 +1,4 @@
+using VK.Blocks.Authorization.Common.Diagnostics.Internal;
 using System;
 using System.Diagnostics;
 using System.Security.Claims;
@@ -5,7 +6,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using VK.Blocks.Authorization.Common.Shared;
 using VK.Blocks.Core;
 
@@ -18,8 +18,8 @@ namespace VK.Blocks.Authorization.TenantIsolation.Internal;
 /// </summary>
 internal sealed class TenantAuthorizationHandler(
     IVKUserTenantProvider tenantProvider,
-    IOptions<VKAuthorizationOptions> globalOptions,
-    IOptions<VKTenantIsolationOptions> tenantOptions,
+    VKAuthorizationOptions globalOptions,
+    VKTenantIsolationOptions tenantOptions,
     ILogger<TenantAuthorizationHandler> logger,
     IVKAuthorizationAuditHook? auditHook = null)
     : AuthorizationHandler<VKTenantIsolationRequirement>, IVKTenantEvaluator
@@ -27,8 +27,8 @@ internal sealed class TenantAuthorizationHandler(
     private static string PolicyName => TenantIsolationConstants.FeatureName;
 
     private readonly IVKUserTenantProvider _tenantProvider = VKGuard.NotNull(tenantProvider);
-    private readonly VKAuthorizationOptions _globalOptions = VKGuard.NotNull(globalOptions).Value;
-    private readonly VKTenantIsolationOptions _tenantOptions = VKGuard.NotNull(tenantOptions).Value;
+    private readonly VKAuthorizationOptions _globalOptions = VKGuard.NotNull(globalOptions);
+    private readonly VKTenantIsolationOptions _tenantOptions = VKGuard.NotNull(tenantOptions);
     private readonly ILogger<TenantAuthorizationHandler> _logger = VKGuard.NotNull(logger);
 
     /// <inheritdoc />

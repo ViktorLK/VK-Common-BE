@@ -1,4 +1,4 @@
-using System.Collections.Immutable;
+using VK.Tools.SourceGenerators.Utilities;
 
 namespace VK.Tools.SourceGenerators.Validation.Internal;
 
@@ -40,7 +40,7 @@ internal sealed record PropertyValidationInfo(
     bool IsCollection,
     bool IsSensitive,
     string? ElementTypeName,
-    ImmutableArray<ValidationRuleInfo> Rules);
+    EquatableArray<ValidationRuleInfo> Rules);
 
 internal sealed record ValidatableTypeInfo(
     string Namespace,
@@ -48,4 +48,4 @@ internal sealed record ValidatableTypeInfo(
     string FullTypeName,
     bool IsValueType,
     int CascadeMode,
-    ImmutableArray<PropertyValidationInfo> Properties);
+    EquatableArray<PropertyValidationInfo> Properties);

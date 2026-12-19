@@ -1,3 +1,4 @@
+using VK.Blocks.Authorization.Common.Diagnostics.Internal;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -7,7 +8,6 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using VK.Blocks.Authorization.Common.Shared;
 using VK.Blocks.Core;
 
@@ -19,16 +19,16 @@ namespace VK.Blocks.Authorization.Roles.Internal;
 /// </summary>
 internal sealed class RoleHandler(
     IEnumerable<IVKRoleProvider> roleProviders,
-    IOptions<VKAuthorizationOptions> globalOptions,
-    IOptions<VKRoleOptions> options,
+    VKAuthorizationOptions globalOptions,
+    VKRoleOptions options,
     ILogger<RoleHandler> logger,
     Microsoft.Extensions.Caching.Memory.IMemoryCache? memoryCache = null,
     IVKAuthorizationAuditHook? auditHook = null)
     : AuthorizationHandler<VKRoleRequirement>, IVKRoleEvaluator
 {
     private readonly List<IVKRoleProvider> _providers = [.. VKGuard.NotNull(roleProviders)];
-    private readonly VKAuthorizationOptions _globalOptions = VKGuard.NotNull(globalOptions).Value;
-    private readonly VKRoleOptions _options = VKGuard.NotNull(options).Value;
+    private readonly VKAuthorizationOptions _globalOptions = VKGuard.NotNull(globalOptions);
+    private readonly VKRoleOptions _options = VKGuard.NotNull(options);
 
     /// <inheritdoc />
     protected override async Task HandleRequirementAsync(

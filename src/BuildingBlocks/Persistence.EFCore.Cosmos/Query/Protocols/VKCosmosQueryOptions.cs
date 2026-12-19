@@ -1,8 +1,10 @@
+using VK.Blocks.Core;
 namespace VK.Blocks.Persistence.EFCore.Cosmos;
 
 /// <summary>
 /// Options for executing queries in Cosmos DB.
 /// </summary>
+[VKOptions]
 public sealed record VKCosmosQueryOptions
 {
     /// <summary>

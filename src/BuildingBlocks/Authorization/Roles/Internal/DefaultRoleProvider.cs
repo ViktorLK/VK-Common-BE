@@ -4,7 +4,6 @@ using System.Linq;
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.Extensions.Options;
 using VK.Blocks.Core;
 
 namespace VK.Blocks.Authorization.Roles.Internal;
@@ -13,11 +12,11 @@ namespace VK.Blocks.Authorization.Roles.Internal;
 /// A default implementation of <see cref="IVKRoleProvider"/> that uses dynamic RoleClaimType and role inheritance from options.
 /// </summary>
 internal sealed class DefaultRoleProvider(
-    IOptions<VKRoleOptions> options,
-    IOptions<VKAuthorizationOptions> globalOptions) : IVKRoleProvider
+    VKRoleOptions options,
+    VKAuthorizationOptions globalOptions) : IVKRoleProvider
 {
-    private readonly VKRoleOptions _options = VKGuard.NotNull(options).Value;
-    private readonly VKAuthorizationOptions _globalOptions = VKGuard.NotNull(globalOptions).Value;
+    private readonly VKRoleOptions _options = VKGuard.NotNull(options);
+    private readonly VKAuthorizationOptions _globalOptions = VKGuard.NotNull(globalOptions);
 
     /// <inheritdoc />
     public ValueTask<VKResult<bool>> IsInRoleAsync(ClaimsPrincipal user, string role, CancellationToken ct = default)

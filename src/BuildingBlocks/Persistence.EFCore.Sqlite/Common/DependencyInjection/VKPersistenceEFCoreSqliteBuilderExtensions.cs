@@ -1,7 +1,6 @@
 using System;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
 using VK.Blocks.Core;
 using VK.Blocks.Persistence.EFCore;
 using VK.Blocks.Persistence.EFCore.Sqlite;
@@ -33,7 +32,7 @@ public static class VKPersistenceEFCoreSqliteBuilderExtensions
         // 2. Configure SQLite on this DbContext's options builder
         builder.ConfigureOptions((dbBuilder, sp) =>
         {
-            var options = sp.GetRequiredService<IOptions<VKPersistenceEFCoreSqliteOptions>>().Value;
+            var options = sp.GetRequiredService<VKPersistenceEFCoreSqliteOptions>();
             dbBuilder.UseSqlite(options.ConnectionString);
         });
 

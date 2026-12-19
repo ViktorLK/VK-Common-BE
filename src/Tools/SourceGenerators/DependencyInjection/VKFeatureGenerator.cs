@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using VK.Tools.SourceGenerators.Extensions;
 using VK.Tools.SourceGenerators.DependencyInjection.Models;
@@ -44,7 +45,7 @@ public sealed class VKFeatureGenerator : IIncrementalGenerator
 
         var collected = targets.Collect();
         context.RegisterSourceOutput(
-            collected.Combine(context.CompilationProvider),
+            collected.Combine(assemblyName),
             (ctx, pair) => FeatureExtensionsEmitter.Emit(ctx, pair.Left, pair.Right, this.GetType()));
     }
 
@@ -247,7 +248,7 @@ public sealed class VKFeatureGenerator : IIncrementalGenerator
 
             // Parent block options type name & toggleable
             string? parentOptionsTypeFullName = null;
-            var parentToggleable = true;
+            var parentToggleable = false;
             
             if (parentTypeSymbol.Name.EndsWith("Block"))
             {
@@ -298,11 +299,47 @@ public sealed class VKFeatureGenerator : IIncrementalGenerator
                 argsBaseInfo = new ArgsBaseInfo(
                     TypeName: argsBaseTypeSymbol.Name,
                     FullNamespace: argsBaseTypeSymbol.ContainingNamespace.ToDisplayString(),
-                    Properties: baseProps.ToImmutableArray()
+                    Properties: new EquatableArray<PropertyTarget>(baseProps.ToImmutableArray())
                 );
             }
 
             var isTimeoutPresent = optionsTypeSymbol?.GetMembers().OfType<IPropertySymbol>().Any(p => p.Name == "Timeout") ?? false;
+
+            var isManualExtensionsClassNonPartial = false;
+            var hasManualAddMethod = false;
+            var hasManualDefaultFeatures = false;
+            var hasManualWithDefaultFeatures = false;
+            var cleanBuilderNs = builderTypeFullName.Replace("global::", "");
+            var builderLastDot = cleanBuilderNs.LastIndexOf('.');
+            var blockNsForExt = builderLastDot > -1 ? cleanBuilderNs.Substring(0, builderLastDot) : cleanBuilderNs;
+            var builderInterfaceName = cleanBuilderNs.Split('.').Last();
+            var baseBuilderNameForExt = builderInterfaceName.StartsWith("IVK")
+                ? builderInterfaceName.Substring(3)
+                : (builderInterfaceName.StartsWith("I") ? builderInterfaceName.Substring(1) : builderInterfaceName);
+            if (baseBuilderNameForExt.EndsWith("Builder"))
+            {
+                baseBuilderNameForExt = baseBuilderNameForExt.Substring(0, baseBuilderNameForExt.Length - 7);
+            }
+            var extClassName = $"VK{baseBuilderNameForExt}BuilderExtensions";
+            var existingExtSymbol = context.SemanticModel.Compilation.GetTypeByMetadataName($"{blockNsForExt}.{extClassName}");
+            if (existingExtSymbol is not null)
+            {
+                var isExtPartial = existingExtSymbol.DeclaringSyntaxReferences
+                    .Select(r => r.GetSyntax(ct))
+                    .OfType<TypeDeclarationSyntax>()
+                    .Any(t => t.Modifiers.Any(m => m.IsKind(SyntaxKind.PartialKeyword)));
+                isManualExtensionsClassNonPartial = !isExtPartial;
+                hasManualAddMethod = existingExtSymbol.GetMembers($"AddVK{featureName}")
+                    .OfType<IMethodSymbol>()
+                    .Any(m => m.Parameters.Length > 0 && m.Parameters[0].Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == builderTypeFullName);
+                hasManualDefaultFeatures = existingExtSymbol.GetMembers($"AddVK{baseBuilderNameForExt}DefaultFeatures")
+                    .OfType<IMethodSymbol>()
+                    .Any(m => m.Parameters.Length > 0 && m.Parameters[0].Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == builderTypeFullName);
+                hasManualWithDefaultFeatures = existingExtSymbol.GetMembers($"AddVK{baseBuilderNameForExt}BlockWithDefaultFeatures")
+                    .OfType<IMethodSymbol>()
+                    .Any(m => m.Parameters.Length > 0);
+            }
+            var hasBlockMarkerType = context.SemanticModel.Compilation.GetTypeByMetadataName($"{blockNsForExt}.VK{baseBuilderNameForExt}Block") is not null;
 
             return new FeatureTarget(
                 Identity: new FeatureIdentity(
@@ -325,8 +362,13 @@ public sealed class VKFeatureGenerator : IIncrementalGenerator
                 ),
                 ArgsGenerationMode: argsGenerationMode,
                 RegisterByDefault: registerByDefault,
-                Properties: propertiesList.ToImmutableArray(),
-                ArgsBase: argsBaseInfo
+                Properties: new EquatableArray<PropertyTarget>(propertiesList.ToImmutableArray()),
+                ArgsBase: argsBaseInfo,
+                IsManualExtensionsClassNonPartial: isManualExtensionsClassNonPartial,
+                HasManualAddMethod: hasManualAddMethod,
+                HasManualDefaultFeatures: hasManualDefaultFeatures,
+                HasBlockMarkerType: hasBlockMarkerType,
+                HasManualWithDefaultFeatures: hasManualWithDefaultFeatures
             );
         }
         catch

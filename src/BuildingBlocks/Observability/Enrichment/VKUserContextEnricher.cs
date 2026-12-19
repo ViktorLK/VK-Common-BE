@@ -1,12 +1,11 @@
 using System;
-using Microsoft.Extensions.Options;
 using VK.Blocks.Core;
 
 namespace VK.Blocks.Observability;
 
-public sealed class VKUserContextEnricher(IVKUserCoordinate userContext, IOptions<VKObservabilityOptions> options) : IVKLogEnricher
+public sealed class VKUserContextEnricher(IVKUserCoordinate userContext, VKObservabilityOptions options) : IVKLogEnricher
 {
-    private readonly VKObservabilityOptions _options = options.Value;
+    private readonly VKObservabilityOptions _options = options;
 
     public void Enrich(Action<string, object?> propertyAdder)
     {

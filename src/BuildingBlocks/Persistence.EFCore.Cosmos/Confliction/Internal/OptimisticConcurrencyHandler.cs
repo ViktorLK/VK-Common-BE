@@ -27,7 +27,7 @@ internal sealed class OptimisticConcurrencyHandler
 
         if (exception is CosmosException cosEx && cosEx.StatusCode == HttpStatusCode.PreconditionFailed)
         {
-            CosmosLog.LogConcurrencyWarning(_logger, containerName, id, cosEx.Message);
+            EFCoreCosmosDiagnostics.LogConcurrencyWarning(_logger, containerName, id, cosEx.Message);
             return VKResult.Failure(VK.Blocks.Persistence.VKPersistenceErrors.UnitOfWork.ConcurrentUpdate);
         }
 

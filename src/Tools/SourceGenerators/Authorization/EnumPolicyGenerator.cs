@@ -119,7 +119,6 @@ public sealed class EnumPolicyGenerator : IIncrementalGenerator
         sb.AppendLine("using System.Threading.Tasks;");
         sb.AppendLine("using Microsoft.AspNetCore.Authorization;");
         sb.AppendLine("using Microsoft.Extensions.Logging;");
-        sb.AppendLine("using Microsoft.Extensions.Options;");
         sb.AppendLine("using VK.Blocks.Authorization;");
         sb.AppendLine("using VK.Blocks.Core;");
         sb.AppendLine();
@@ -186,7 +185,7 @@ public sealed class EnumPolicyGenerator : IIncrementalGenerator
         sb.AppendLine($"    /// Authorization handler for <see cref=\"{requirementName}\"/>.");
         sb.AppendLine("    /// </summary>");
         sb.AppendLine($"    public sealed class {handlerName}(");
-        sb.AppendLine("        IOptions<VKAuthorizationOptions> options,");
+        sb.AppendLine("        VKAuthorizationOptions options,");
         sb.AppendLine($"        ILogger<{handlerName}> logger)");
         sb.AppendLine($"        : AuthorizationHandler<{requirementName}>");
         sb.AppendLine("    {");

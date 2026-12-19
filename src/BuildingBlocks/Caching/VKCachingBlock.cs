@@ -10,7 +10,7 @@ namespace VK.Blocks.Caching;
 /// Marker type for the Caching building block.
 /// Follows BB.02, BB.03, AP.02.
 /// </summary>
-[VKBlockMarker(Dependencies = [typeof(VKCoreBlock)])]
+[VKBlockMarker(Dependencies = [typeof(VKCoreBlock)], Toggleable = true)]
 public sealed partial class VKCachingBlock
 {
     static partial void RegisterBlockCustom(IVKCachingBuilder builder)

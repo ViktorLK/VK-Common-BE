@@ -58,7 +58,7 @@ public sealed class VKBlockGenerator : IIncrementalGenerator
         // Extract Toggleable property from [VKBlockMarker] attribute
         var attribute = symbol.GetAttributes()
             .FirstOrDefault(a => a.AttributeClass?.ToDisplayString() == MarkerAttributeFullName);
-        var toggleable = true;
+        var toggleable = false;
         if (attribute is not null)
         {
             var toggleArg = attribute.NamedArguments.FirstOrDefault(x => x.Key == "Toggleable");

@@ -2,6 +2,7 @@ using VK.Blocks.Core;
 
 namespace VK.Blocks.Persistence;
 
+[VKOptions]
 public sealed partial record VKPersistenceOptions : IVKToggleableBlockOptions
 {
     /// <summary>

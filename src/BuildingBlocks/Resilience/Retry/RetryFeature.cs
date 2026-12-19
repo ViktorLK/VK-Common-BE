@@ -12,7 +12,7 @@ internal sealed partial class RetryFeature
     static partial void RegisterFeatureCustom(IServiceCollection services, VKRetryOptions options)
     {
         _ = options;
-        services.TryAddSingleton<IVKRetryExecutor, LocalRetryExecutor>();
+        services.TryAddSingleton<IVKRetryBudget, DefaultRetryBudget>();
     }
 
     static partial void ValidateFeatureCustom(VKRetryOptions options, System.Collections.Generic.List<string> failures)
@@ -35,6 +35,21 @@ internal sealed partial class RetryFeature
         if (options.BackoffMultiplier <= 0)
         {
             failures.Add("BackoffMultiplier must be greater than zero.");
+        }
+
+        if (!Enum.IsDefined(options.BackoffType))
+        {
+            failures.Add("BackoffType is not defined.");
+        }
+
+        if (options.RetryBudgetRatio <= 0 || options.RetryBudgetRatio > 1.0)
+        {
+            failures.Add("RetryBudgetRatio must be between 0 (exclusive) and 1.0 (inclusive).");
+        }
+
+        if (options.MinRetriesPerSecond < 0)
+        {
+            failures.Add("MinRetriesPerSecond must be non-negative.");
         }
     }
 }

@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using Microsoft.Extensions.Options;
 using VK.Blocks.Core;
 
 namespace VK.Blocks.Authentication.Jwt.Internal;
@@ -7,23 +6,21 @@ namespace VK.Blocks.Authentication.Jwt.Internal;
 /// <summary>
 /// Publishes JWT authentication schemes for semantic group policies.
 /// </summary>
-internal sealed class JwtSemanticSchemeProvider(IOptions<VKJwtOptions> options) : IVKSemanticSchemeProvider
+internal sealed class JwtSemanticSchemeProvider(VKJwtOptions options) : IVKSemanticSchemeProvider
 {
     public IEnumerable<string> GetUserSchemes()
     {
-        var jwt = options.Value;
-        if (jwt.IsFeatureActivated())
+        if (options.IsFeatureActivated())
         {
-            yield return jwt.SchemeName;
+            yield return options.SchemeName;
         }
     }
 
     public IEnumerable<string> GetServiceSchemes()
     {
-        var jwt = options.Value;
-        if (jwt.IsFeatureActivated())
+        if (options.IsFeatureActivated())
         {
-            yield return jwt.SchemeName;
+            yield return options.SchemeName;
         }
     }
 
@@ -31,10 +28,9 @@ internal sealed class JwtSemanticSchemeProvider(IOptions<VKJwtOptions> options) 
 
     public IEnumerable<string> GetSchemesForPolicy(string policyName)
     {
-        var jwt = options.Value;
-        if (policyName == VKAuthPolicies.Jwt && jwt.IsFeatureActivated())
+        if (policyName == VKAuthPolicies.Jwt && options.IsFeatureActivated())
         {
-            yield return jwt.SchemeName;
+            yield return options.SchemeName;
         }
     }
 }

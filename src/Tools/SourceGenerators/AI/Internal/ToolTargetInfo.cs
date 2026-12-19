@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+using VK.Tools.SourceGenerators.Utilities;
 
 namespace VK.Tools.SourceGenerators.AI.Internal;
 
@@ -32,7 +32,7 @@ internal sealed record ToolTargetInfo(
     string ToolName,
     string Description,
     string? Category,
-    IReadOnlyList<string> Tags,
+    EquatableArray<string> Tags,
     bool IsReadOnly,
     bool IsDestructive,
     bool IsIdempotent,
@@ -40,4 +40,4 @@ internal sealed record ToolTargetInfo(
     bool IsConcurrencySafe,
     int ApprovalMode,
     int? TimeoutMilliseconds,
-    IReadOnlyList<ToolParameterInfo> Parameters);
+    EquatableArray<ToolParameterInfo> Parameters);

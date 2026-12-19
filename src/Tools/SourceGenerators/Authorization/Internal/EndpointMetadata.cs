@@ -1,4 +1,4 @@
-using System.Collections.Immutable;
+using VK.Tools.SourceGenerators.Utilities;
 
 namespace VK.Tools.SourceGenerators.Authorization.Internal;
 
@@ -7,8 +7,8 @@ namespace VK.Tools.SourceGenerators.Authorization.Internal;
 /// </summary>
 internal sealed record EndpointMetadata(
     string EndpointName,
-    ImmutableArray<string> Permissions,
-    ImmutableArray<string> Roles,
+    EquatableArray<string> Permissions,
+    EquatableArray<string> Roles,
     string? MinimumRank,
     bool RequiresInternalNetwork,
     bool RequiresWorkingHours);

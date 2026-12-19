@@ -13,7 +13,7 @@ namespace VK.Blocks.Identity.Web;
 /// Follows BB.02, AP.01, AP.03.
 /// </summary>
 [ExcludeFromCodeCoverage(Justification = "Marker type used for dependency resolution and metadata; contains no business logic.")]
-[VKBlockMarker(Dependencies = [typeof(VKIdentityBlock)], Toggleable = false)]
+[VKBlockMarker(Dependencies = [typeof(VKIdentityBlock)])]
 public sealed partial class VKIdentityWebBlock
 {
     static partial void RegisterBlockCustom(IVKIdentityWebBuilder builder)

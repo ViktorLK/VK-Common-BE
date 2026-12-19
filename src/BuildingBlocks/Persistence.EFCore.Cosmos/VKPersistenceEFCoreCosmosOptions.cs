@@ -5,6 +5,7 @@ namespace VK.Blocks.Persistence.EFCore.Cosmos;
 /// <summary>
 /// Represents the configuration options for Cosmos DB persistence.
 /// </summary>
+[VKOptions]
 public sealed partial record VKPersistenceEFCoreCosmosOptions : IVKBlockOptions
 {
     /// <summary>

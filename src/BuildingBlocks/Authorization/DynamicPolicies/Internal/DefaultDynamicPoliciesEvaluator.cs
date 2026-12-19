@@ -1,3 +1,4 @@
+using VK.Blocks.Authorization.Common.Diagnostics.Internal;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -37,6 +38,15 @@ internal sealed class DefaultDynamicPoliciesEvaluator(
 
         var userId = user.Identity?.Name ?? VKBlocksConstants.UnknownIdentity;
         var sw = Stopwatch.StartNew();
+
+        // 0. Validate all operators in the requirement tree before loading attributes
+        if (!TryValidateOperators(requirement, out var invalidAttribute))
+        {
+            var errorResult = VKResult.Failure<bool>(VKAuthorizationErrors.InvalidOperator);
+            sw.RecordEvaluation(DynamicPoliciesConstants.FeatureName, errorResult);
+            _logger.LogDynamicAuthorizationError(userId, invalidAttribute ?? requirement.GetType().Name, errorResult.FirstError.Code, errorResult.FirstError.Description);
+            return errorResult;
+        }
 
         // 1. Collect all unique attributes required
         var attributesToLoad = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -92,6 +102,36 @@ internal sealed class DefaultDynamicPoliciesEvaluator(
             return errorResult;
         }
     }
+
+    private static bool TryValidateOperators(IAuthorizationRequirement requirement, out string? invalidAttribute)
+    {
+        if (requirement is VKDynamicRequirement req)
+        {
+            if (!IsSupportedOperator(req.Operator))
+            {
+                invalidAttribute = req.Attribute;
+                return false;
+            }
+        }
+        else if (requirement is VKCompositeDynamicRequirement composite)
+        {
+            foreach (var child in composite.Requirements)
+            {
+                if (!TryValidateOperators(child, out invalidAttribute))
+                {
+                    return false;
+                }
+            }
+        }
+
+        invalidAttribute = null;
+        return true;
+    }
+
+    private static bool IsSupportedOperator(string? op) =>
+        op is DynamicPoliciesConstants.OperatorEquals
+            or DynamicPoliciesConstants.OperatorExists
+            or DynamicPoliciesConstants.OperatorContains;
 
     private static void CollectAttributes(IAuthorizationRequirement requirement, HashSet<string> attributes)
     {

@@ -1,3 +1,4 @@
+using VK.Blocks.Authorization.Common.Diagnostics.Internal;
 using System;
 using System.Diagnostics;
 using System.Security.Claims;
@@ -5,7 +6,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using VK.Blocks.Authorization.Common.Shared;
 using VK.Blocks.Core;
 
@@ -19,8 +19,8 @@ namespace VK.Blocks.Authorization.WorkingHours.Internal;
 internal sealed class WorkingHoursAuthorizationHandler(
     TimeProvider timeProvider,
     IVKWorkingHoursProvider workingHoursProvider,
-    IOptions<VKAuthorizationOptions> globalOptions,
-    IOptions<VKWorkingHoursOptions> workingHoursOptions,
+    VKAuthorizationOptions globalOptions,
+    VKWorkingHoursOptions workingHoursOptions,
     ILogger<WorkingHoursAuthorizationHandler> logger,
     IVKAuthorizationAuditHook? auditHook = null)
     : AuthorizationHandler<VKWorkingHoursRequirement>, IVKWorkingHoursEvaluator
@@ -29,8 +29,8 @@ internal sealed class WorkingHoursAuthorizationHandler(
 
     private readonly TimeProvider _timeProvider = VKGuard.NotNull(timeProvider);
     private readonly IVKWorkingHoursProvider _workingHoursProvider = VKGuard.NotNull(workingHoursProvider);
-    private readonly VKAuthorizationOptions _globalOptions = VKGuard.NotNull(globalOptions).Value;
-    private readonly VKWorkingHoursOptions _workingHoursOptions = VKGuard.NotNull(workingHoursOptions).Value;
+    private readonly VKAuthorizationOptions _globalOptions = VKGuard.NotNull(globalOptions);
+    private readonly VKWorkingHoursOptions _workingHoursOptions = VKGuard.NotNull(workingHoursOptions);
     private readonly ILogger<WorkingHoursAuthorizationHandler> _logger = VKGuard.NotNull(logger);
 
     /// <inheritdoc />

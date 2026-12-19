@@ -5,6 +5,7 @@ namespace VK.Blocks.Infrastructure.Azure;
 /// <summary>
 /// Shared configuration model for Azure infrastructure.
 /// </summary>
+[VKOptions]
 public sealed record VKAzureSharedOptions : IVKBlockOptions
 {
     /// <inheritdoc />
@@ -32,6 +33,7 @@ public sealed record VKAzureSharedOptions : IVKBlockOptions
 /// <summary>
 /// Identity configuration for Azure services.
 /// </summary>
+[VKOptions]
 public sealed record AzureIdentityOptions
 {
     public string? TenantId { get; init; }

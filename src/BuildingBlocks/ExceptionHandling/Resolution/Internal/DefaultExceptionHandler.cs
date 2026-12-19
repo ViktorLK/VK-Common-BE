@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using VK.Blocks.Core;
 using VK.Blocks.ExceptionHandling.Common.Diagnostics.Internal;
 
@@ -18,10 +17,10 @@ internal sealed class DefaultExceptionHandler : IVKExceptionHandler
     private readonly ILogger<DefaultExceptionHandler> _logger;
     private readonly VKResolutionOptions _options;
 
-    public DefaultExceptionHandler(ILogger<DefaultExceptionHandler> logger, IOptions<VKResolutionOptions> options)
+    public DefaultExceptionHandler(ILogger<DefaultExceptionHandler> logger, VKResolutionOptions options)
     {
         _logger = VKGuard.NotNull(logger);
-        _options = VKGuard.NotNull(options).Value;
+        _options = VKGuard.NotNull(options);
     }
 
     public bool CanHandle(VKExceptionContext context)

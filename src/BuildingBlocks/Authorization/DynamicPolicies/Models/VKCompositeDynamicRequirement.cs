@@ -1,3 +1,4 @@
+using VK.Blocks.Authorization.Common.Diagnostics.Internal;
 using System.Collections.Generic;
 using Microsoft.AspNetCore.Authorization;
 using VK.Blocks.Core;

@@ -4,7 +4,6 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using VK.Blocks.Authentication.Common.Diagnostics.Internal;
 using VK.Blocks.Authentication.Common.Internal;
 using VK.Blocks.Core;
@@ -16,7 +15,7 @@ namespace VK.Blocks.Authentication.Jwt.Internal;
 /// using <see cref="ConcurrentDictionary{TKey,TValue}"/>.
 /// </summary>
 internal sealed class InMemoryJwtRefreshTokenValidator(
-    IOptions<VKJwtOptions> options,
+    VKJwtOptions options,
     TimeProvider timeProvider,
     ILogger<InMemoryJwtRefreshTokenValidator> logger) : IVKJwtRefreshValidator, IInMemoryCacheCleanup, IAsyncDisposable
 {
@@ -45,7 +44,7 @@ internal sealed class InMemoryJwtRefreshTokenValidator(
         }
 
         // Apply Sliding Window Rate Limiting (Stage 2)
-        if (options.Value.EnableRefreshRateLimiting)
+        if (options.EnableRefreshRateLimiting)
         {
             long nowUnix = timeProvider.GetUtcNow().ToUnixTimeSeconds();
             RateLimitState rateLimitState = _refreshRateLimits.GetOrAdd(familyId, _ => new RateLimitState());
@@ -53,14 +52,14 @@ internal sealed class InMemoryJwtRefreshTokenValidator(
             lock (rateLimitState)
             {
                 rateLimitState.LastTouchedAt = nowUnix;
-                long windowStart = nowUnix - options.Value.RefreshWindowSeconds;
+                long windowStart = nowUnix - options.RefreshWindowSeconds;
 
                 while (rateLimitState.Timestamps.TryPeek(out long ts) && ts < windowStart)
                 {
                     rateLimitState.Timestamps.TryDequeue(out _);
                 }
 
-                if (rateLimitState.Timestamps.Count >= options.Value.MaxRefreshAttempts)
+                if (rateLimitState.Timestamps.Count >= options.MaxRefreshAttempts)
                 {
                     logger.LogRefreshTokenRateLimitExceeded(familyId);
                     return ValueTask.FromResult(VKResult.Failure<bool>(VKJwtErrors.RateLimitExceeded));
@@ -87,7 +86,7 @@ internal sealed class InMemoryJwtRefreshTokenValidator(
         }
 
         // Cache the consumed JTI.
-        int ttlDays = options.Value.RefreshTokenLifetimeDays;
+        int ttlDays = options.RefreshTokenLifetimeDays;
         DateTimeOffset newExpiration = timeProvider.GetUtcNow().AddDays(ttlDays);
 
         _consumedJtis.AddOrUpdate(cacheKey, newExpiration, (_, _) => newExpiration);

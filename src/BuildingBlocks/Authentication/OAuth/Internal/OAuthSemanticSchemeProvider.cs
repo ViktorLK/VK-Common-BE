@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using System.Linq;
-using Microsoft.Extensions.Options;
 using VK.Blocks.Core;
 
 namespace VK.Blocks.Authentication.OAuth.Internal;
@@ -8,17 +7,16 @@ namespace VK.Blocks.Authentication.OAuth.Internal;
 /// <summary>
 /// Publishes OAuth authentication schemes for semantic group policies.
 /// </summary>
-internal sealed class OAuthSemanticSchemeProvider(IOptions<VKOAuthOptions> options) : IVKSemanticSchemeProvider
+internal sealed class OAuthSemanticSchemeProvider(VKOAuthOptions options) : IVKSemanticSchemeProvider
 {
     public IEnumerable<string> GetUserSchemes()
     {
-        VKOAuthOptions oauthOptions = options.Value;
-        if (!oauthOptions.Enabled)
+        if (!options.Enabled)
         {
             return [];
         }
 
-        return oauthOptions.Providers
+        return options.Providers
             .Where(p => p.Value.Enabled)
             .Select(p => p.Value.SchemeName ?? p.Key);
     }
@@ -34,13 +32,12 @@ internal sealed class OAuthSemanticSchemeProvider(IOptions<VKOAuthOptions> optio
             return [];
         }
 
-        VKOAuthOptions oauthOptions = options.Value;
-        if (!oauthOptions.Enabled)
+        if (!options.Enabled)
         {
             return [];
         }
 
-        return oauthOptions.Providers
+        return options.Providers
             .Where(p => p.Value.Enabled)
             .Select(p => p.Value.SchemeName ?? p.Key);
     }
