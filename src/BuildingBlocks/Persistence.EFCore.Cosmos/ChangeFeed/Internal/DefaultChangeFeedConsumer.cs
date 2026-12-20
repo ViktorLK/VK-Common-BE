@@ -39,7 +39,7 @@ internal sealed class DefaultChangeFeedConsumer<T> : IVKCosmosChangeFeedProcesso
         IReadOnlyCollection<T> changes,
         CancellationToken cancellationToken)
     {
-        CosmosLog.LogChangeFeedReceived(_logger, changes.Count);
+        EFCoreCosmosDiagnostics.LogChangeFeedReceived(_logger, changes.Count);
         await _handler.HandleChangesAsync(changes, cancellationToken).ConfigureAwait(false);
     }
 

@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>VK.Blocks.AI.MEAI.Google.UnitTests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+    <PackageReference Include="Microsoft.Extensions.Logging" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\BuildingBlocks\Core\VK.Blocks.Core.csproj" />
+    <ProjectReference Include="..\..\..\src\BuildingBlocks\Resilience\VK.Blocks.Resilience.csproj" />
+    <ProjectReference Include="..\..\..\src\BuildingBlocks\AI\VK.Blocks.AI.csproj" />
+    <ProjectReference Include="..\..\..\src\BuildingBlocks\AI.MEAI\VK.Blocks.AI.MEAI.csproj" />
+    <ProjectReference Include="..\..\..\src\BuildingBlocks\AI.MEAI.Google\VK.Blocks.AI.MEAI.Google.csproj" />
+  </ItemGroup>
+
+</Project>

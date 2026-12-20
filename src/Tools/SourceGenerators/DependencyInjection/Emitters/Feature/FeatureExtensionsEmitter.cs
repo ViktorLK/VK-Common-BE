@@ -15,10 +15,9 @@ internal static class FeatureExtensionsEmitter
     public static void Emit(
         SourceProductionContext ctx,
         ImmutableArray<FeatureTarget> targets,
-        Compilation compilation,
+        string? assemblyName,
         Type generatorType)
     {
-        var assemblyName = compilation.AssemblyName;
         if (!VKBlockGeneratorGuard.ShouldExecute(generatorType, assemblyName))
             return;
 
@@ -52,19 +51,10 @@ internal static class FeatureExtensionsEmitter
             var baseBuilderName = first.BaseBuilderName;
             var builderTypeFullName = first.Target.Identity.BuilderTypeFullName;
 
-            // Check if the extension class already exists in the compilation and is NOT partial
-            var typeSymbol = compilation.GetTypeByMetadataName($"{blockNamespace}.{extensionsClassName}");
-            if (typeSymbol is not null)
+            // Skip generation if the extension class already exists in the compilation and is NOT partial
+            if (group.Any(x => x.Target.IsManualExtensionsClassNonPartial))
             {
-                var isPartial = typeSymbol.DeclaringSyntaxReferences
-                    .Select(r => r.GetSyntax())
-                    .OfType<TypeDeclarationSyntax>()
-                    .Any(t => t.Modifiers.Any(m => m.IsKind(SyntaxKind.PartialKeyword)));
-
-                if (!isPartial)
-                {
-                    continue; // Skip generation to avoid compilation errors on non-partial manual classes
-                }
+                continue;
             }
 
             var sb = SourceCodeBuilder.CreateWithHeader();
@@ -83,17 +73,10 @@ internal static class FeatureExtensionsEmitter
 
             foreach (var target in sortedFeatures)
             {
-                // Check if the specific AddVK{FeatureName} method is already manually defined in the class
-                if (typeSymbol is not null)
+                // Skip if the specific AddVK{FeatureName} method is already manually defined in the class
+                if (target.HasManualAddMethod)
                 {
-                    var methodExists = typeSymbol.GetMembers($"AddVK{target.Identity.FeatureName}")
-                        .OfType<IMethodSymbol>()
-                        .Any(m => m.Parameters.Length > 0 && m.Parameters[0].Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == target.Identity.BuilderTypeFullName);
-
-                    if (methodExists)
-                    {
-                        continue; // Skip generating this specific method
-                    }
+                    continue;
                 }
 
                 sb.AppendLine("    /// <summary>");
@@ -127,13 +110,7 @@ internal static class FeatureExtensionsEmitter
 
             // Check if AddVK{BaseBuilderName}DefaultFeatures is already manually defined
             var defaultFeaturesMethodName = $"AddVK{baseBuilderName}DefaultFeatures";
-            bool hasManualDefaultFeatures = false;
-            if (typeSymbol is not null)
-            {
-                hasManualDefaultFeatures = typeSymbol.GetMembers(defaultFeaturesMethodName)
-                    .OfType<IMethodSymbol>()
-                    .Any(m => m.Parameters.Length > 0 && m.Parameters[0].Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == builderTypeFullName);
-            }
+            bool hasManualDefaultFeatures = group.Any(x => x.Target.HasManualDefaultFeatures);
 
             if (!hasManualDefaultFeatures)
             {
@@ -159,6 +136,30 @@ internal static class FeatureExtensionsEmitter
                     sb.AppendLine("            ;");
                 }
                 sb.AppendLine("    }");
+            }
+
+            // Emit AddVK{BaseBuilderName}BlockWithDefaultFeatures if this builder belongs to a [VKBlockMarker] block
+            if (group.Any(x => x.Target.HasBlockMarkerType))
+            {
+                var withDefaultFeaturesMethodName = $"AddVK{baseBuilderName}BlockWithDefaultFeatures";
+                bool hasManualWithDefaultFeatures = group.Any(x => x.Target.HasManualWithDefaultFeatures);
+
+                if (!hasManualWithDefaultFeatures)
+                {
+                    sb.AppendLine();
+                    sb.AppendLine("    /// <summary>");
+                    sb.AppendLine($"    /// Adds the {baseBuilderName} building block services and enables all standard features.");
+                    sb.AppendLine("    /// </summary>");
+                    sb.AppendLine($"    public static {builderTypeFullName} {withDefaultFeaturesMethodName}(");
+                    sb.AppendLine("        this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services,");
+                    sb.AppendLine("        global::Microsoft.Extensions.Configuration.IConfiguration configuration,");
+                    sb.AppendLine($"        Func<global::{blockNamespace}.VK{baseBuilderName}Options, global::{blockNamespace}.VK{baseBuilderName}Options>? transform = null)");
+                    sb.AppendLine("    {");
+                    sb.AppendLine("        VKGuard.NotNull(services);");
+                    sb.AppendLine("        VKGuard.NotNull(configuration);");
+                    sb.AppendLine($"        return services.AddVK{baseBuilderName}Block(configuration, transform).{defaultFeaturesMethodName}();");
+                    sb.AppendLine("    }");
+                }
             }
 
             sb.AppendLine("}");

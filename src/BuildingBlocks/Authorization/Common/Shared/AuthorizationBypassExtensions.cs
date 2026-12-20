@@ -1,3 +1,4 @@
+using VK.Blocks.Authorization.Common.Diagnostics.Internal;
 using System;
 using System.Linq;
 using Microsoft.Extensions.Logging;

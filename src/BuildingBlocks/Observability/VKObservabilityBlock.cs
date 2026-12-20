@@ -14,7 +14,7 @@ namespace VK.Blocks.Observability;
 /// Complies with BB.02, BB.03, and AP.02.
 /// </summary>
 [ExcludeFromCodeCoverage(Justification = "Marker type used for dependency resolution; contains no executable logic.")]
-[VKBlockMarker(Dependencies = [typeof(VKCoreBlock)])]
+[VKBlockMarker(Dependencies = [typeof(VKCoreBlock)], Toggleable = true)]
 public sealed partial class VKObservabilityBlock
 {
     // [BB.03] Custom Hook for block-level service bindings

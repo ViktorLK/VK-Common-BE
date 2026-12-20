@@ -91,3 +91,4 @@ artifacts/
 
 # Local workspace
 .local/
+.taskagent/

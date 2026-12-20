@@ -73,7 +73,7 @@ internal sealed class CompositeIndexProvisioner
             if (modified)
             {
                 await container.ReplaceContainerAsync(properties, cancellationToken: cancellationToken).ConfigureAwait(false);
-                CosmosLog.LogCompositeIndexProvisioned(_logger, container.Id, definitions.Count);
+                EFCoreCosmosDiagnostics.LogCompositeIndexProvisioned(_logger, container.Id, definitions.Count);
             }
 
             return VKResult.Success();

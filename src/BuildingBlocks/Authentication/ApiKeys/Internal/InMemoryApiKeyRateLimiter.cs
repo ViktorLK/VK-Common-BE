@@ -3,7 +3,6 @@ using System.Collections.Concurrent;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.Extensions.Options;
 using VK.Blocks.Authentication.Common.Internal;
 
 namespace VK.Blocks.Authentication.ApiKeys.Internal;
@@ -13,10 +12,10 @@ namespace VK.Blocks.Authentication.ApiKeys.Internal;
 /// Suitable for single-instance deployments.
 /// </summary>
 internal sealed class InMemoryApiKeyRateLimiter(
-    IOptions<VKApiKeyOptions> options,
+    VKApiKeyOptions options,
     TimeProvider timeProvider) : IVKApiKeyRateLimiter, IInMemoryCacheCleanup, IAsyncDisposable
 {
-    private readonly VKApiKeyOptions _options = options.Value;
+    private readonly VKApiKeyOptions _options = options;
     private readonly ConcurrentDictionary<Guid, RateLimitState> _cache = new();
     private readonly ConcurrentDictionary<string, byte> _recentKeys = new();
     private readonly object _cleanupLock = new();

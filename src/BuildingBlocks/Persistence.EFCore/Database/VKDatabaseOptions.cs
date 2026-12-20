@@ -8,6 +8,7 @@ namespace VK.Blocks.Persistence.EFCore;
 /// Follows BB.05 (Options pattern with sealed record).
 /// </summary>
 
+[VKOptions]
 public sealed partial record VKDatabaseOptions : IVKBlockOptions
 {
     /// <summary>

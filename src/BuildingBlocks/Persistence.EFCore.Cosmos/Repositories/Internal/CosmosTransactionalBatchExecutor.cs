@@ -71,7 +71,7 @@ internal sealed class CosmosTransactionalBatchExecutor<T> : IVKCosmosTransaction
             }
 
             using var response = await batch.ExecuteAsync(cancellationToken).ConfigureAwait(false);
-            CosmosLog.LogTransactionalBatchCompleted(_logger, _container.Id, _operations.Count, response.RequestCharge);
+            EFCoreCosmosDiagnostics.LogTransactionalBatchCompleted(_logger, _container.Id, _operations.Count, response.RequestCharge);
 
             if (response.IsSuccessStatusCode)
             {

@@ -1,9 +1,4 @@
----
-layer: 3
-id: observability-manifest
-scope: building-blocks/observability
-requires: CS.02, CS.06, AP.04, BB.07, OR.03
----
+﻿<manifest id="observability-manifest" layer="Tier 1 — Foundations" scope="building-blocks/observability" requires="CS.02, CS.06, AP.04, BB.07, OR.03">
 
 # VK.Blocks Observability Manifest (Layer 3)
 
@@ -66,3 +61,5 @@ Defines the framework-independent contract for the three observability pillars �
 ### 14. Test-Friendly In-Memory Exporter
 
 - An in-memory exporter/collector MUST be available so unit tests can assert "was this operation traced/measured/logged" without requiring a real telemetry backend.
+
+</manifest>

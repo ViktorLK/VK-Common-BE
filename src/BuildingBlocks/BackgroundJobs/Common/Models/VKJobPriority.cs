@@ -3,9 +3,9 @@ namespace VK.Blocks.BackgroundJobs;
 /// <summary>
 /// Priority queue classification for background jobs.
 /// </summary>
-public enum VKJobPriority
+public enum VKJobPriority : byte
 {
-    Critical,
-    Default,
-    Low
+    Critical = 0,
+    Default = 1,
+    Low = 2
 }

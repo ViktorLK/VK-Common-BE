@@ -10,13 +10,12 @@ namespace VK.Blocks.Authentication.OAuth.Internal;
 /// Enables fine-grained authorization like [Authorize(Policy = "VK.Group.GitHub")].
 /// </summary>
 [ExcludeFromCodeCoverage(Justification = "Boilerplate dependency injection and authorization policy configuration.")]
-internal sealed class OAuthPolicyConfiguration(IOptions<VKOAuthOptions> oauthOptions) : IConfigureOptions<AuthorizationOptions>
+internal sealed class OAuthPolicyConfiguration(VKOAuthOptions oauthOptions) : IConfigureOptions<AuthorizationOptions>
 {
     /// <inheritdoc />
     public void Configure(AuthorizationOptions options)
     {
-        VKOAuthOptions vkOAuthOptions = oauthOptions.Value;
-        if (!vkOAuthOptions.Enabled)
+        if (!oauthOptions.Enabled)
         {
             return;
         }
@@ -25,7 +24,7 @@ internal sealed class OAuthPolicyConfiguration(IOptions<VKOAuthOptions> oauthOpt
         // This keeps the registration logic decoupled from the central AuthenticationBlockExtensions.
         foreach (string providerName in VKOAuthGeneratedMetadata.AllProviders)
         {
-            if (vkOAuthOptions.Providers.TryGetValue(providerName, out VKOAuthProviderOptions? providerOptions) && providerOptions.Enabled)
+            if (oauthOptions.Providers.TryGetValue(providerName, out VKOAuthProviderOptions? providerOptions) && providerOptions.Enabled)
             {
                 string scheme = providerOptions.SchemeName ?? providerName;
 

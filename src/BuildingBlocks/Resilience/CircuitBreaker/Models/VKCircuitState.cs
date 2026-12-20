@@ -19,5 +19,10 @@ public enum VKCircuitState : byte
     /// <summary>
     /// Recovery probation: A limited number of trial executions are permitted to probe service health.
     /// </summary>
-    HalfOpen = 2
+    HalfOpen = 2,
+
+    /// <summary>
+    /// Manually isolated: All executions are blocked until an explicit reset occurs.
+    /// </summary>
+    Isolated = 3
 }

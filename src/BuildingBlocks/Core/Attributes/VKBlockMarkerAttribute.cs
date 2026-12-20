@@ -29,7 +29,7 @@ public sealed class VKBlockMarkerAttribute(string? identifier = null) : Attribut
 
     /// <summary>
     /// Gets or sets a value indicating whether this block is toggleable (has an Enabled property).
-    /// Defaults to true.
+    /// Defaults to false.
     /// </summary>
-    public bool Toggleable { get; set; } = true;
+    public bool Toggleable { get; set; } = false;
 }

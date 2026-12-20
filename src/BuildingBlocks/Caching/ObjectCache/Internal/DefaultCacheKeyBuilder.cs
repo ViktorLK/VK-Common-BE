@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Options;
 using VK.Blocks.Core;
 
 namespace VK.Blocks.Caching.ObjectCache.Internal;
@@ -8,10 +7,10 @@ namespace VK.Blocks.Caching.ObjectCache.Internal;
 /// Follows AP.01, AP.03.
 /// </summary>
 internal sealed class DefaultCacheKeyBuilder(
-    IOptions<VKCachingOptions> options,
+    VKCachingOptions options,
     IVKTenantCoordinate tenantCoordinate) : IVKCacheKeyBuilder
 {
-    private readonly string _globalPrefix = options.Value.KeyPrefix;
+    private readonly string _globalPrefix = VKGuard.NotNull(options).KeyPrefix;
 
     /// <inheritdoc />
     public string BuildKey(string key)

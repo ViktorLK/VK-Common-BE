@@ -5,11 +5,17 @@ namespace VK.Blocks.Resilience;
 
 /// <summary>
 /// Composite step-level resilience policy combining independent slice configurations:
-/// Retry (<see cref="VKStepRetryPolicy"/>), Timeout (<see cref="VKStepTimeoutPolicy"/>), and CircuitBreaker (<see cref="VKStepCircuitBreakerPolicy"/>).
+/// ProfileName, Retry (<see cref="VKStepRetryPolicy"/>), Timeout (<see cref="VKStepTimeoutPolicy"/>), and CircuitBreaker (<see cref="VKStepCircuitBreakerPolicy"/>).
 /// Follows [AP.01], [BB.05], [BB.07], and provides seamless backward compatibility with <see cref="VKStepRetryPolicy"/>.
 /// </summary>
 public sealed record VKStepResiliencePolicy
 {
+    /// <summary>
+    /// Gets the named resilience profile to execute via <see cref="IVKResilienceExecutor"/>.
+    /// Defaults to <see cref="VKResiliencePipelines.Default"/>.
+    /// </summary>
+    public string ProfileName { get; init; } = VKResiliencePipelines.Default;
+
     /// <summary>
     /// Gets the retry policy configuration for this step, or null if retry is disabled.
     /// </summary>
@@ -40,6 +46,15 @@ public sealed record VKStepResiliencePolicy
     /// </summary>
     public static implicit operator VKStepResiliencePolicy(VKStepRetryPolicy retryPolicy)
         => new() { Retry = retryPolicy };
+
+    /// <summary>
+    /// Fluent helper to set the named resilience profile.
+    /// </summary>
+    public VKStepResiliencePolicy WithProfile(string profileName)
+    {
+        VKGuard.NotNullOrWhiteSpace(profileName);
+        return this with { ProfileName = profileName };
+    }
 
     /// <summary>
     /// Fluent helper to attach or replace the retry policy.

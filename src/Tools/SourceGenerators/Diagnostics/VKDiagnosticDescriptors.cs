@@ -13,6 +13,7 @@ namespace VK.Tools.SourceGenerators.Diagnostics;
 /// <item><description><c>VK1000</c>–<c>VK1099</c>: <c>VK.Tools.SourceGenerators</c> — Observability (OR.01, BB.04)</description></item>
 /// <item><description><c>VK1100</c>–<c>VK1199</c>: <c>VK.Tools.SourceGenerators</c> — Domain / Enum Governance</description></item>
 /// <item><description><c>VK1200</c>–<c>VK1299</c>: <c>VK.Tools.SourceGenerators</c> — Authentication</description></item>
+/// <item><description><c>VK1300</c>–<c>VK1399</c>: <c>VK.Tools.SourceGenerators</c> — AI / Intent Contracts</description></item>
 /// <item><description><c>VK2000</c>–<c>VK2999</c>: <c>VK.Tools.SourceGenerators</c> — Persistence</description></item>
 /// <item><description>Legacy reserved (do not reuse): <c>VK001</c> (<c>VKDiagnostics.TypeMustBePartialRule</c>), <c>VKCORE001</c> (<c>VKValueStringBuilderUsingAnalyzer</c>)</description></item>
 /// </list>
@@ -172,5 +173,79 @@ public static class VKDiagnosticDescriptors
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
         description: "All properties of a flattened value object in FlattenBy must have corresponding database columns on the persistence entity.");
+
+    private const string AICategory = $"{VKBlocksConstants.VKBlocksPrefix}.AI";
+
+    /// <summary>
+    /// VK1301: [VKIntentContract] type must be a sealed partial record implementing IVKIntentContract&lt;TSelf&gt;.
+    /// </summary>
+    public static readonly DiagnosticDescriptor IntentContractMustBeSealedPartialRecord = new(
+        id: "VK1301",
+        title: "Invalid [VKIntentContract] target declaration",
+        messageFormat: "Type '{0}' decorated with [VKIntentContract] must be a 'sealed partial record' implementing 'IVKIntentContract<{0}>'",
+        category: AICategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "Intent contracts must be sealed partial records implementing IVKIntentContract<TSelf> to support reflection-free plan generation.");
+
+    /// <summary>
+    /// VK1302: [VKIntentQuestion] or [VKIntentGenerate] property type does not match declared VKIntentRole.
+    /// </summary>
+    public static readonly DiagnosticDescriptor IntentRolePropertyTypeMismatch = new(
+        id: "VK1302",
+        title: "Intent role property type mismatch",
+        messageFormat: "Property '{0}' with VKIntentRole.{1} has incompatible type '{2}' (expected '{3}')",
+        category: AICategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "Infrastructure roles (ReplyGate, RecallGate, ToolGate, QueryCue, RoutingProfile) require exact matching property types.");
+
+    /// <summary>
+    /// VK1303: [VKIntentGenerate(When = ...)] references a missing or non-boolean property.
+    /// </summary>
+    public static readonly DiagnosticDescriptor IntentGenerateWhenInvalid = new(
+        id: "VK1303",
+        title: "Invalid [VKIntentGenerate] When reference",
+        messageFormat: "[VKIntentGenerate(When = \"{0}\")] on property '{1}' must reference an existing 'bool' property on '{2}'",
+        category: AICategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "The When property referenced by [VKIntentGenerate] must exist on the same contract record and have type bool.");
+
+    /// <summary>
+    /// VK1304: Choice/Score enum property is not an enum or is missing [VKIntentChoice] on one or more members.
+    /// </summary>
+    public static readonly DiagnosticDescriptor IntentChoiceMissingAttribute = new(
+        id: "VK1304",
+        title: "Missing [VKIntentChoice] on intent choice enum",
+        messageFormat: "Enum '{0}' used by property '{1}' is missing [VKIntentChoice] on member '{2}' (or property is not an enum)",
+        category: AICategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "All enum members of a Choice or Score intent question must declare [VKIntentChoice(\"...\")].");
+
+    /// <summary>
+    /// VK1305: [VKIntentQuestion] MinConfidence must be between 0.0 and 1.0.
+    /// </summary>
+    public static readonly DiagnosticDescriptor IntentMinConfidenceOutOfRange = new(
+        id: "VK1305",
+        title: "Intent MinConfidence out of range",
+        messageFormat: "[VKIntentQuestion] on property '{0}' has MinConfidence '{1}', which must be between 0.0 and 1.0",
+        category: AICategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "MinConfidence thresholds must be within the inclusive range [0.0, 1.0].");
+
+    /// <summary>
+    /// VK1306: Property cannot have both [VKIntentQuestion] and [VKIntentGenerate].
+    /// </summary>
+    public static readonly DiagnosticDescriptor IntentPropertyConflictingAttributes = new(
+        id: "VK1306",
+        title: "Conflicting intent property attributes",
+        messageFormat: "Property '{0}' cannot be decorated with both [VKIntentQuestion] and [VKIntentGenerate]",
+        category: AICategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "Each intent contract property must be either a closed-set question or a conditional generator, not both.");
 }
 

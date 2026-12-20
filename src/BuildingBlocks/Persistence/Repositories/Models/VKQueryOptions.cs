@@ -1,3 +1,4 @@
+using VK.Blocks.Core;
 using System;
 
 namespace VK.Blocks.Persistence;
@@ -5,6 +6,7 @@ namespace VK.Blocks.Persistence;
 /// <summary>
 /// ORM-agnostic query hints. Providers MUST ignore unsupported options silently.
 /// </summary>
+[VKOptions]
 public sealed record VKQueryOptions
 {
     /// <summary>

@@ -4,7 +4,6 @@ using System.Linq;
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.Extensions.Options;
 using VK.Blocks.Core;
 
 namespace VK.Blocks.Authorization.Permissions.Internal;
@@ -12,9 +11,9 @@ namespace VK.Blocks.Authorization.Permissions.Internal;
 /// <summary>
 /// Default implementation of <see cref="IVKPermissionProvider"/> that reads permissions from user claims and applies permission inheritance.
 /// </summary>
-internal sealed class DefaultPermissionProvider(IOptions<VKPermissionOptions> options) : IVKPermissionProvider
+internal sealed class DefaultPermissionProvider(VKPermissionOptions options) : IVKPermissionProvider
 {
-    private readonly VKPermissionOptions _options = VKGuard.NotNull(options).Value;
+    private readonly VKPermissionOptions _options = VKGuard.NotNull(options);
 
     /// <inheritdoc />
     public ValueTask<VKResult<bool>> HasPermissionAsync(

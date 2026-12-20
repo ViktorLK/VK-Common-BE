@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\BuildingBlocks\Core\VK.Blocks.Core.csproj" />
+    <ProjectReference Include="..\..\..\src\BuildingBlocks\Resilience\VK.Blocks.Resilience.csproj" />
+    <ProjectReference Include="..\..\..\src\BuildingBlocks\Workflow.Abstractions\VK.Blocks.Workflow.Abstractions.csproj" />
+    <ProjectReference Include="..\..\..\src\BuildingBlocks\Workflow\VK.Blocks.Workflow.csproj" />
+  </ItemGroup>
+
+</Project>

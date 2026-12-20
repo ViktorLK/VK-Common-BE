@@ -69,7 +69,7 @@ internal sealed class CosmosContainerProvisioner : IVKCosmosContainerProvisioner
 
             await _dbConnection.Database.CreateContainerIfNotExistsAsync(containerProperties, cancellationToken: ct).ConfigureAwait(false);
 
-            CosmosLog.LogContainerProvisioned(_logger, definition.ContainerName, definition.DefaultTimeToLiveSeconds, definition.EnableAnalyticalStore);
+            EFCoreCosmosDiagnostics.LogContainerProvisioned(_logger, definition.ContainerName, definition.DefaultTimeToLiveSeconds, definition.EnableAnalyticalStore);
             return VKResult.Success();
         }
         catch (Exception ex)

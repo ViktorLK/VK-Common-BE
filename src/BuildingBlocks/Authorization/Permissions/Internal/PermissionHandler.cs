@@ -1,3 +1,4 @@
+using VK.Blocks.Authorization.Common.Diagnostics.Internal;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -8,7 +9,6 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using VK.Blocks.Authorization.Common.Shared;
 using VK.Blocks.Core;
 
@@ -20,16 +20,16 @@ namespace VK.Blocks.Authorization.Permissions.Internal;
 /// </summary>
 internal sealed class PermissionHandler(
     IEnumerable<IVKPermissionProvider> permissionProviders,
-    IOptions<VKAuthorizationOptions> globalOptions,
-    IOptions<VKPermissionOptions> options,
+    VKAuthorizationOptions globalOptions,
+    VKPermissionOptions options,
     ILogger<PermissionHandler> logger,
     Microsoft.Extensions.Caching.Memory.IMemoryCache? memoryCache = null,
     IVKAuthorizationAuditHook? auditHook = null)
     : AuthorizationHandler<VKPermissionRequirement>, IVKPermissionEvaluator
 {
     private readonly List<IVKPermissionProvider> _providers = [.. VKGuard.NotNull(permissionProviders)];
-    private readonly VKAuthorizationOptions _globalOptions = VKGuard.NotNull(globalOptions).Value;
-    private readonly VKPermissionOptions _options = VKGuard.NotNull(options).Value;
+    private readonly VKAuthorizationOptions _globalOptions = VKGuard.NotNull(globalOptions);
+    private readonly VKPermissionOptions _options = VKGuard.NotNull(options);
 
     /// <inheritdoc />
     protected override async Task HandleRequirementAsync(

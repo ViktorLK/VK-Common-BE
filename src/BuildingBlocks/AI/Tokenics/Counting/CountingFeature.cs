@@ -16,14 +16,18 @@ internal sealed partial class CountingFeature
     static partial void RegisterFeatureCustom(IServiceCollection services, VKCountingOptions options)
     {
         _ = options;
-        services.TryAddSingleton<IVKTokenCounter, DefaultTokenCounter>();
+        services.TryAddSingleton<DefaultTokenCounter>();
+        services.TryAddSingleton<IVKTokenCounter>(static sp => sp.GetRequiredService<DefaultTokenCounter>());
+        services.TryAddSingleton<IVKTokenizer>(static sp => sp.GetRequiredService<DefaultTokenCounter>());
     }
 
     /// <summary>Add counting-specific validation logic here</summary>
     // [SG Hook]
     static partial void ValidateFeatureCustom(VKCountingOptions options, System.Collections.Generic.List<string> failures)
     {
-        _ = options;
-        _ = failures;
+        if (options.EstimationMultiplier <= 0f || !float.IsFinite(options.EstimationMultiplier))
+        {
+            failures.Add($"{nameof(VKCountingOptions.EstimationMultiplier)} must be a finite positive number.");
+        }
     }
 }

@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>VK.Blocks.MultiTenancy.Authorization</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="VK.Blocks.MultiTenancy.UnitTests" />
+    <InternalsVisibleTo Include="DynamicProxyGenAssembly2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Core\VK.Blocks.Core.csproj" />
+    <ProjectReference Include="..\MultiTenancy\VK.Blocks.MultiTenancy.csproj" />
+    <ProjectReference Include="..\Authorization\VK.Blocks.Authorization.csproj" />
+  </ItemGroup>
+</Project>
