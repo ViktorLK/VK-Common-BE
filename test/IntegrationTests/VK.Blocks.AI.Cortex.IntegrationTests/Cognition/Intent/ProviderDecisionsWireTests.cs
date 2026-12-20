@@ -2,6 +2,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Text.Json;
+using Microsoft.Extensions.Configuration;
+using VK.Blocks.AI.Cortex.IntegrationTests.Common;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
@@ -63,7 +65,7 @@ public sealed class ProviderDecisionsWireTests
         host.HttpHandler.Requests.Should().HaveCount(1);
         var req = host.HttpHandler.Requests[0];
         req.RequestUri.AbsolutePath.Should().Be("/v1beta/decisions");
-        req.GetHeaderValue("x-goog-api-key").Should().Be("AIzaSyTestFakeGoogleKey0000000000000000");
+        req.GetHeaderValue("x-goog-api-key").Should().Be(scope.ServiceProvider.GetRequiredService<IConfiguration>()[TestGoogleApiKey.ConfigKey]);
 
         using var doc = JsonDocument.Parse(req.Body!);
         var questions = doc.RootElement.GetProperty("questions");

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
+using VK.Blocks.AI.Cortex.IntegrationTests.Common;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using VK.Blocks.AI.Cortex.IntegrationTests.Fixtures;
@@ -59,10 +60,7 @@ internal sealed class IntentPipelineTestHost<TIntent> : IAsyncDisposable
         var guidGenerator = new VKFakeGuidGenerator();
         var httpHandler = new VKRecordingHttpMessageHandler(timeProvider);
         var applier = new TestIntentTurnApplier<TIntent>();
-        var configuration = new ConfigurationBuilder()
-            .SetBasePath(AppContext.BaseDirectory)
-            .AddJsonFile("appsettings.json", optional: false, reloadOnChange: false)
-            .Build();
+        var configuration = TestGoogleApiKey.BuildConfiguration();
 
         var services = new ServiceCollection();
         services.AddLogging();

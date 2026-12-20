@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="NSubstitute" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\BuildingBlocks\Core\VK.Blocks.Core.csproj" />
+    <ProjectReference Include="..\..\..\src\BuildingBlocks\MultiTenancy\VK.Blocks.MultiTenancy.csproj" />
+    <ProjectReference Include="..\..\..\src\BuildingBlocks\AI\VK.Blocks.AI.csproj" />
+    <ProjectReference Include="..\..\..\src\BuildingBlocks\AI.Synapse\VK.Blocks.AI.Synapse.csproj" />
+    <ProjectReference Include="..\..\..\src\BuildingBlocks\AI.Synapse.EFCore\VK.Blocks.AI.Synapse.EFCore.csproj" />
+    <ProjectReference Include="..\..\..\src\BuildingBlocks\Persistence\VK.Blocks.Persistence.csproj" />
+    <ProjectReference Include="..\..\..\src\BuildingBlocks\Persistence.EFCore\VK.Blocks.Persistence.EFCore.csproj" />
+    <ProjectReference Include="..\..\..\src\Testing\EntityFramework\VK.Blocks.Testing.EntityFramework.csproj" />
+    <ProjectReference Include="..\..\..\src\Testing\EntityFramework.Sqlite\VK.Blocks.Testing.EntityFramework.Sqlite.csproj" />
+  </ItemGroup>
+
+</Project>

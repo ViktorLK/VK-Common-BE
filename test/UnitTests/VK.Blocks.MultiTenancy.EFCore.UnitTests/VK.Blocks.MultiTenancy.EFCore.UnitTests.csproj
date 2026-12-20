@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="coverlet.collector">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="Moq" />
+    <PackageReference Include="FluentAssertions" />
+    <PackageReference Include="AutoFixture" />
+    <PackageReference Include="AutoFixture.AutoMoq" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\BuildingBlocks\Core\VK.Blocks.Core.csproj" />
+    <ProjectReference Include="..\..\..\src\BuildingBlocks\MultiTenancy\VK.Blocks.MultiTenancy.csproj" />
+    <ProjectReference Include="..\..\..\src\BuildingBlocks\MultiTenancy.EFCore\VK.Blocks.MultiTenancy.EFCore.csproj" />
+    <ProjectReference Include="..\..\..\src\BuildingBlocks\Persistence\VK.Blocks.Persistence.csproj" />
+    <ProjectReference Include="..\..\..\src\BuildingBlocks\Persistence.EFCore\VK.Blocks.Persistence.EFCore.csproj" />
+    <ProjectReference Include="..\..\..\src\Testing\EntityFramework\VK.Blocks.Testing.EntityFramework.csproj" />
+    <ProjectReference Include="..\..\..\src\Testing\EntityFramework.Sqlite\VK.Blocks.Testing.EntityFramework.Sqlite.csproj" />
+  </ItemGroup>
+
+</Project>
