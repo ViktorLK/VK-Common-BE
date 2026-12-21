@@ -15,7 +15,7 @@ internal sealed class AfferentAudioPipelineStage : IVKPsychePipelineStage
 
     public bool IsActive => _options.Enabled;
 
-    public VKPipelineSchedule Schedule => new(500, false, null, VKPipelinePhase.Before);
+    public VKPipelineSchedule Schedule => VKCortexPipelineScheduler.Before.AfferentAudio;
 
     public AfferentAudioPipelineStage(
         IVKAfferentAudioService audioService,
@@ -31,19 +31,40 @@ internal sealed class AfferentAudioPipelineStage : IVKPsychePipelineStage
     {
         VKGuard.NotNull(context);
 
-        var audioStream = context.State<Stream>();
-        if (audioStream is null)
+        if (context.State<VKAfferentAudioTranscript>() is not null)
         {
             return VKResult.Success();
         }
 
-        var result = await _audioService.TranscribeAsync(audioStream, cancellationToken).ConfigureAwait(false);
-        if (result.IsFailure)
+        var audioInput = context.Args<VKAfferentAudioInput>() ?? context.State<VKAfferentAudioInput>();
+        if (audioInput is null)
         {
-            return VKResult.Failure(result.FirstError);
+            var legacyStream = context.State<Stream>();
+            if (legacyStream is null)
+            {
+                return VKResult.Success();
+            }
+
+            audioInput = new VKAfferentAudioInput
+            {
+                AudioStream = legacyStream,
+                Args = context.Args<VKAfferentAudioArgs>()
+            };
         }
 
-        context.SetState<string>(result.Value);
+        var result = await _audioService.TranscribeDetailedAsync(audioInput, cancellationToken).ConfigureAwait(false);
+        if (result.IsFailure)
+        {
+            return VKResult.Failure(result.Errors);
+        }
+
+        context.SetState(result.Value);
+        if (string.IsNullOrWhiteSpace(context.EffectiveUserInput) && !string.IsNullOrWhiteSpace(result.Value.Text))
+        {
+            context.SetUserInput(result.Value.Text);
+        }
+
+        context.ResponseBuilder.Metadata[VKAfferentAudioConstants.TranscriptMetadataKey] = result.Value;
         return VKResult.Success();
     }
 }

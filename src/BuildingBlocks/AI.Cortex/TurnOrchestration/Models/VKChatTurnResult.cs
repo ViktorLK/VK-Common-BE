@@ -45,4 +45,14 @@ public record VKChatTurnResult
     /// Gets the materialized structured output payload when a structured output contract was executed, if available.
     /// </summary>
     public object? StructuredData { get; init; }
+
+    /// <summary>
+    /// Gets the resolved Afferent Audio (STT) transcript when audio ingress was processed during this turn.
+    /// </summary>
+    public VKAfferentAudioTranscript? AudioTranscript { get; init; }
+
+    /// <summary>
+    /// Gets the synthesized Efferent Audio (TTS) payload when audio egress was generated during this turn.
+    /// </summary>
+    public VKEfferentAudioOutput? AudioOutput { get; init; }
 }

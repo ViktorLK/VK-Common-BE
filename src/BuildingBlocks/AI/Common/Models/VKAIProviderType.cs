@@ -10,5 +10,6 @@ public enum VKAIProviderType : byte
     DeepSeek = 6,
     XAI = 7,
     Mistral = 8,
+    GptSoVits = 9,
     Custom = 99
 }

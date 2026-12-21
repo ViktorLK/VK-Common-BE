@@ -74,7 +74,7 @@ internal sealed class AppraisalPipelineStage : IVKPsychePipelineStage
             return VKResult.Success();
         }
 
-        var input = context.Request.UserInput;
+        var input = context.EffectiveUserInput;
         if (string.IsNullOrWhiteSpace(input))
         {
             return VKResult.Success();

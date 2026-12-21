@@ -29,6 +29,17 @@ public static class VKCortexPipelineScheduler
     public static class Before
     {
         /// <summary>
+        /// Afferent Audio (Speech-to-Text) ingress transcription.
+        /// Runs first (Order 50) BEFORE AfferentGuardrails (100), AfferentTokenics (200), and AfferentText (300)
+        /// so transcribed audio is validated and processed identically to text input.
+        /// </summary>
+        public static readonly VKPipelineSchedule AfferentAudio = new(
+            Order: 50,
+            IsParallel: false,
+            ParallelGroup: null,
+            Phase: VKPipelinePhase.Before);
+
+        /// <summary>
         /// Pre-LLM Intent triage and emotional sentiment extraction.
         /// Runs immediately after recent conversation history (PsycheEcho) is extracted.
         /// Sequential: downstream knowledge retrieval, attention, and appraisal rely on the intent verdict.
@@ -68,6 +79,22 @@ public static class VKCortexPipelineScheduler
             IsParallel: true,
             ParallelGroup: ParallelGroups.CognitionSalienceAndAppraisal,
             Phase: VKPipelinePhase.Before);
+    }
+
+    /// <summary>
+    /// Stages running AFTER the terminal LLM generation call.
+    /// </summary>
+    public static class After
+    {
+        /// <summary>
+        /// Efferent Audio (Text-to-Speech) synthesis.
+        /// Runs AFTER EfferentGuardrails (100) and EfferentText (200) so only sanitized, formatted text is spoken.
+        /// </summary>
+        public static readonly VKPipelineSchedule EfferentAudio = new(
+            Order: 500,
+            IsParallel: false,
+            ParallelGroup: null,
+            Phase: VKPipelinePhase.After);
     }
 
     /// <summary>

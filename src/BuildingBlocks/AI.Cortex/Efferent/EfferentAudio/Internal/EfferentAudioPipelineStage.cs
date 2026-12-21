@@ -1,4 +1,3 @@
-using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -16,7 +15,7 @@ internal sealed class EfferentAudioPipelineStage : IVKPsychePipelineStage
 
     public bool IsActive => _options.Enabled;
 
-    public VKPipelineSchedule Schedule => new(500, false, null, VKPipelinePhase.After);
+    public VKPipelineSchedule Schedule => VKCortexPipelineScheduler.After.EfferentAudio;
 
     public EfferentAudioPipelineStage(
         IVKEfferentAudioService audioService,
@@ -32,25 +31,33 @@ internal sealed class EfferentAudioPipelineStage : IVKPsychePipelineStage
     {
         VKGuard.NotNull(context);
 
-        if (context.ResponseBuilder.ChatResponse?.Message is null)
+        // Respect CTX-10: skip synthesis side-effects in weave-only or sandbox turns.
+        if (context.Request.WeaveOnly || context.IsSandbox)
         {
             return VKResult.Success();
         }
 
-        var text = context.ResponseBuilder.ChatResponse.Message.Content;
+        var args = context.Args<VKEfferentAudioArgs>();
+        if (args?.Enabled == false)
+        {
+            return VKResult.Success();
+        }
+
+        var text = context.ResponseBuilder.ChatResponse?.Message?.Content;
         if (string.IsNullOrWhiteSpace(text))
         {
             return VKResult.Success();
         }
 
-        var ttsResult = await _audioService.SynthesizeAsync(text, cancellationToken).ConfigureAwait(false);
+        var ttsResult = await _audioService.SynthesizeDetailedAsync(text, args, cancellationToken).ConfigureAwait(false);
         if (ttsResult.IsFailure)
         {
             EfferentAudioDiagnostics.SynthesisFailed(_logger, ttsResult.FirstError.Code);
-            return VKResult.Success(); // Non-blocking
+            return VKResult.Success(); // Non-blocking: preserve text response
         }
 
-        context.SetState<Stream>(ttsResult.Value);
+        context.SetState(ttsResult.Value);
+        context.ResponseBuilder.Metadata[VKEfferentAudioConstants.AudioOutputMetadataKey] = ttsResult.Value;
         return VKResult.Success();
     }
 }

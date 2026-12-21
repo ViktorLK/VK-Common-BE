@@ -31,21 +31,26 @@ internal sealed class AfferentGuardrailsPipelineStage : IVKPsychePipelineStage
     {
         VKGuard.NotNull(context);
 
-        if (string.IsNullOrWhiteSpace(context.Request.UserInput))
+        var effectiveInput = !string.IsNullOrWhiteSpace(context.Request.UserInput)
+            ? context.Request.UserInput
+            : context.State<VKAfferentAudioTranscript>()?.Text;
+
+        if (string.IsNullOrWhiteSpace(effectiveInput))
         {
             return VKResult.Success();
         }
 
-        var safetyResult = await _guardrail.ValidateSafetyAsync(context.Request.UserInput, cancellationToken).ConfigureAwait(false);
+        var safetyResult = await _guardrail.ValidateSafetyAsync(effectiveInput, cancellationToken).ConfigureAwait(false);
         if (safetyResult.IsFailure)
         {
             return VKResult.Failure(safetyResult.FirstError);
         }
 
-        if (safetyResult.Value != context.Request.UserInput)
+        if (safetyResult.Value != effectiveInput)
         {
             AfferentGuardrailsDiagnostics.UserInputModified(_logger);
             context.SetState<string>(safetyResult.Value);
+            context.SetUserInput(safetyResult.Value);
         }
 
         return VKResult.Success();

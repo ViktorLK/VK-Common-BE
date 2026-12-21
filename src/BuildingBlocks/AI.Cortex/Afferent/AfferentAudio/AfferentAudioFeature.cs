@@ -25,7 +25,14 @@ internal sealed partial class AfferentAudioFeature
     // [SG Hook]
     static partial void ValidateFeatureCustom(VKAfferentAudioOptions options, List<string> failures)
     {
-        _ = options;
-        _ = failures;
+        if (options.MaxAudioDurationSeconds <= 0)
+        {
+            failures.Add($"{nameof(VKAfferentAudioOptions.MaxAudioDurationSeconds)} must be greater than zero.");
+        }
+
+        if (options.MaxAudioBytes <= 0)
+        {
+            failures.Add($"{nameof(VKAfferentAudioOptions.MaxAudioBytes)} must be greater than zero.");
+        }
     }
 }

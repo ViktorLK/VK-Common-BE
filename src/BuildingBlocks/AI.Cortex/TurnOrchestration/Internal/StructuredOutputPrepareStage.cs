@@ -46,7 +46,9 @@ internal sealed class StructuredOutputPrepareStage(
             return VKResult.Failure(VKAIErrors.StructuredOutputDisabled);
         }
 
-        var chatArgs = context.Args<VKChatArgs>() ?? new VKChatArgs();
+        var originalChatArgs = context.Args<VKChatArgs>() ?? new VKChatArgs();
+        var originalProvider = originalChatArgs.Provider;
+        var chatArgs = originalChatArgs;
         if (chatArgs.ModelId is null || chatArgs.Provider is null)
         {
             var metadata = context.State<VKAIModelMetadata>();
@@ -68,8 +70,11 @@ internal sealed class StructuredOutputPrepareStage(
         }
 
         var prep = prepResult.Value;
+        var projectedChatArgs = originalProvider is null && prep.ProjectedChatArgs.Provider.HasValue
+            ? prep.ProjectedChatArgs with { Provider = null }
+            : prep.ProjectedChatArgs;
         context.SetState(prep);
-        context.SetArgs(prep.ProjectedChatArgs);
+        context.SetArgs(projectedChatArgs);
 
         if (!string.IsNullOrWhiteSpace(prep.HeaderPromptInstruction))
         {

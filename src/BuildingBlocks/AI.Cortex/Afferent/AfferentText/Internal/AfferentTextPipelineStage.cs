@@ -31,12 +31,16 @@ internal sealed class AfferentTextPipelineStage : IVKPsychePipelineStage
     {
         VKGuard.NotNull(context);
 
-        if (string.IsNullOrWhiteSpace(context.Request.UserInput))
+        var effectiveInput = !string.IsNullOrWhiteSpace(context.Request.UserInput)
+            ? context.Request.UserInput
+            : context.State<VKAfferentAudioTranscript>()?.Text;
+
+        if (string.IsNullOrWhiteSpace(effectiveInput))
         {
             return VKResult.Success();
         }
 
-        var splitResult = await _textSplitter.SplitTextAsync(context.Request.UserInput, cancellationToken).ConfigureAwait(false);
+        var splitResult = await _textSplitter.SplitTextAsync(effectiveInput, cancellationToken).ConfigureAwait(false);
         if (splitResult.IsFailure)
         {
             return VKResult.Failure(splitResult.FirstError);
