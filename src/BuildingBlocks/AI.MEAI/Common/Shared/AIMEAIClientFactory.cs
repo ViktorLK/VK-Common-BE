@@ -32,7 +32,8 @@ internal static class AIMEAIClientFactory
     public static IChatClient CreateChatClient(
         VKAIMEAIProviderSettings providerSettings,
         VKAIMEAIClientChainSettings chainSettings,
-        IServiceProvider serviceProvider)
+        IServiceProvider serviceProvider,
+        bool enableRoutingFailover = true)
     {
         VKGuard.NotNull(providerSettings);
         VKGuard.NotNull(chainSettings);
@@ -123,7 +124,7 @@ internal static class AIMEAIClientFactory
             requiresGovernance ||
             (routingPolicy is not null && invocationObserver is not null);
 
-        if (hasRoutingOrObserver)
+        if (enableRoutingFailover && hasRoutingOrObserver)
         {
             // [CS.07] Fail fast when active routing or invocation observation is wired without IVKGuidGenerator.
             var guidGenerator = requiresGovernance
@@ -293,6 +294,264 @@ internal static class AIMEAIClientFactory
         }
 
         return builder.Build();
+    }
+
+    [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
+        Justification = "Ownership of the dynamically created IChatClient is transferred to the caller, which disposes it after use.")]
+    internal static async ValueTask<(IChatClient Client, VKAIMEAIProviderSettings Settings)?> TryResolveDynamicChatClientAsync(
+        VKAIProviderType? requestedProvider,
+        string? requestedModelId,
+        VKAIMEAIOptions? meaiOptions,
+        IServiceProvider serviceProvider,
+        CancellationToken cancellationToken)
+    {
+        var settingsResolver = serviceProvider.GetService<IVKAIExecutionSettingsResolver>();
+        if (settingsResolver is null)
+        {
+            return null;
+        }
+
+        var executionSettings = await settingsResolver
+            .ResolveAsync(VKAICapability.Chat, requestedProvider, requestedModelId, cancellationToken)
+            .ConfigureAwait(false);
+        if (executionSettings is null)
+        {
+            return null;
+        }
+
+        var effectiveSettings = MapExecutionSettings(VKAICapability.Chat, executionSettings);
+
+        var chainSettings = meaiOptions?.ChainSettings ?? new VKAIMEAIClientChainSettings();
+        var client = CreateChatClient(effectiveSettings, chainSettings, serviceProvider, enableRoutingFailover: false);
+        return (client, effectiveSettings);
+    }
+
+    [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
+        Justification = "Ownership of the dynamically created IEmbeddingGenerator is transferred to the caller, which disposes it after use.")]
+    internal static async ValueTask<(IEmbeddingGenerator<string, Embedding<float>> Generator, VKAIMEAIProviderSettings Settings)?> TryResolveDynamicEmbeddingGeneratorAsync(
+        VKAIProviderType? requestedProvider,
+        string? requestedModelId,
+        VKAIMEAIOptions? meaiOptions,
+        IServiceProvider serviceProvider,
+        CancellationToken cancellationToken)
+    {
+        var settingsResolver = serviceProvider.GetService<IVKAIExecutionSettingsResolver>();
+        if (settingsResolver is null)
+        {
+            return null;
+        }
+
+        var executionSettings = await settingsResolver
+            .ResolveAsync(VKAICapability.Embedding, requestedProvider, requestedModelId, cancellationToken)
+            .ConfigureAwait(false);
+        if (executionSettings is null)
+        {
+            return null;
+        }
+
+        var effectiveSettings = MapExecutionSettings(VKAICapability.Embedding, executionSettings);
+
+        var chainSettings = meaiOptions?.ChainSettings ?? new VKAIMEAIClientChainSettings();
+        var generator = CreateEmbeddingGenerator(effectiveSettings, chainSettings, serviceProvider);
+        return (generator, effectiveSettings);
+    }
+
+    [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
+        Justification = "Ownership of the dynamically created ITextToSpeechClient is transferred to the caller, which disposes it after use.")]
+    internal static async ValueTask<(ITextToSpeechClient Client, VKAIProviderType Provider)?> TryResolveDynamicTextToSpeechClientAsync(
+        VKAIProviderType? requestedProvider,
+        VKAIMEAIOptions? meaiOptions,
+        IServiceProvider serviceProvider,
+        CancellationToken cancellationToken)
+    {
+        VKAIMEAIProviderSettings? effectiveSettings = null;
+        var settingsResolver = serviceProvider.GetService<IVKAIExecutionSettingsResolver>();
+        if (settingsResolver is not null)
+        {
+            var executionSettings = await settingsResolver
+                .ResolveAsync(VKAICapability.Tts, requestedProvider, null, cancellationToken)
+                .ConfigureAwait(false);
+            if (executionSettings is not null)
+            {
+                effectiveSettings = MapExecutionSettings(VKAICapability.Tts, executionSettings);
+            }
+        }
+
+        effectiveSettings ??= await TryResolveAudioCandidateSettingsAsync(
+                requestedProvider,
+                meaiOptions,
+                serviceProvider,
+                cancellationToken)
+            .ConfigureAwait(false);
+        if (effectiveSettings is null)
+        {
+            return null;
+        }
+
+        var chainSettings = meaiOptions?.ChainSettings ?? new VKAIMEAIClientChainSettings();
+        var client = CreateTextToSpeechClient(effectiveSettings, chainSettings, serviceProvider);
+        return (client, effectiveSettings.Provider);
+    }
+
+    [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
+        Justification = "Ownership of the dynamically created ISpeechToTextClient is transferred to the caller, which disposes it after use.")]
+    internal static async ValueTask<(ISpeechToTextClient Client, VKAIProviderType Provider)?> TryResolveDynamicSpeechToTextClientAsync(
+        VKAIProviderType? requestedProvider,
+        VKAIMEAIOptions? meaiOptions,
+        IServiceProvider serviceProvider,
+        CancellationToken cancellationToken)
+    {
+        VKAIMEAIProviderSettings? effectiveSettings = null;
+        var settingsResolver = serviceProvider.GetService<IVKAIExecutionSettingsResolver>();
+        if (settingsResolver is not null)
+        {
+            var executionSettings = await settingsResolver
+                .ResolveAsync(VKAICapability.Stt, requestedProvider, null, cancellationToken)
+                .ConfigureAwait(false);
+            if (executionSettings is not null)
+            {
+                effectiveSettings = MapExecutionSettings(VKAICapability.Stt, executionSettings);
+            }
+        }
+
+        effectiveSettings ??= await TryResolveAudioCandidateSettingsAsync(
+                requestedProvider,
+                meaiOptions,
+                serviceProvider,
+                cancellationToken)
+            .ConfigureAwait(false);
+        if (effectiveSettings is null)
+        {
+            return null;
+        }
+
+        var chainSettings = meaiOptions?.ChainSettings ?? new VKAIMEAIClientChainSettings();
+        var client = CreateSpeechToTextClient(effectiveSettings, chainSettings, serviceProvider);
+        return (client, effectiveSettings.Provider);
+    }
+
+    private static VKAIMEAIProviderSettings MapExecutionSettings(
+        VKAICapability capability,
+        VKAIExecutionSettings executionSettings) => new()
+    {
+        Provider = executionSettings.Provider,
+        ApiKey = executionSettings.ApiKey,
+        Endpoint = executionSettings.Endpoint,
+        ChatModelId = capability == VKAICapability.Chat ? executionSettings.ModelId : null,
+        TranscriptionModelId = capability == VKAICapability.Stt ? executionSettings.ModelId : null,
+        SpeechModelId = capability == VKAICapability.Tts ? executionSettings.ModelId : null,
+        EmbeddingModelId = capability == VKAICapability.Embedding ? executionSettings.ModelId : null,
+        ImageModelId = capability == VKAICapability.Image ? executionSettings.ModelId : null
+    };
+
+    private static async ValueTask<VKAIMEAIProviderSettings?> TryResolveAudioCandidateSettingsAsync(
+        VKAIProviderType? requestedProvider,
+        VKAIMEAIOptions? meaiOptions,
+        IServiceProvider serviceProvider,
+        CancellationToken cancellationToken)
+    {
+        var routingPolicy = serviceProvider.GetService<IVKAIRoutingPolicy>();
+        if (routingPolicy is null || routingPolicy.IsNoOp)
+        {
+            return null;
+        }
+
+        var decisionResult = await routingPolicy
+            .DecideAsync(new VKAIRouteRequest { Profile = "default" }, cancellationToken)
+            .ConfigureAwait(false);
+        if (decisionResult.IsFailure || decisionResult.Value.Candidates.Count == 0)
+        {
+            return null;
+        }
+
+        var registeredAdapters = serviceProvider.GetServices<IVKMEAIProviderAdapter>().ToList();
+        if (registeredAdapters.Count == 0)
+        {
+            return null;
+        }
+
+        VKAIRouteCandidate? selectedCandidate = null;
+        VKAIProviderType selectedProvider = default;
+
+        foreach (var candidate in decisionResult.Value.Candidates)
+        {
+            if (string.IsNullOrWhiteSpace(candidate.Provider) ||
+                !Enum.TryParse<VKAIProviderType>(candidate.Provider, ignoreCase: true, out var parsedProvider) ||
+                !Enum.IsDefined(parsedProvider))
+            {
+                continue;
+            }
+
+            if (requestedProvider.HasValue && parsedProvider != requestedProvider.Value)
+            {
+                continue;
+            }
+
+            if (!requestedProvider.HasValue && parsedProvider == VKAIProviderType.Ollama)
+            {
+                continue;
+            }
+
+            if (!registeredAdapters.Any(a => a.Provider == parsedProvider))
+            {
+                continue;
+            }
+
+            selectedCandidate = candidate;
+            selectedProvider = parsedProvider;
+            break;
+        }
+
+        if (selectedCandidate is null)
+        {
+            return null;
+        }
+
+        VKAIMEAIProviderSettings? baseSettings = null;
+        if (meaiOptions is not null &&
+            meaiOptions.ProviderSettings.Count > 0 &&
+            TryResolveCandidateProviderSettings(selectedCandidate, meaiOptions, out _, out var resolvedSettings))
+        {
+            baseSettings = resolvedSettings;
+        }
+
+        VKSensitiveString? resolvedApiKey = null;
+        var hasCredentialRef = !string.IsNullOrWhiteSpace(selectedCandidate.CredentialRef);
+        if (hasCredentialRef)
+        {
+            var credentialResolver = serviceProvider.GetService<IVKAICredentialResolver>();
+            if (credentialResolver is null)
+            {
+                throw new AISecurityException(VKAIErrors.AuthenticationFailed, 1.0f);
+            }
+
+            var scopeKey = new VKAIScopeKey(
+                !string.IsNullOrWhiteSpace(selectedCandidate.ConnectionId) ? selectedCandidate.ConnectionId : "default");
+            var credentialResult = await credentialResolver
+                .ResolveAsync(scopeKey, selectedCandidate.CredentialRef!, cancellationToken)
+                .ConfigureAwait(false);
+            if (credentialResult.IsFailure)
+            {
+                throw new AISecurityException(credentialResult.FirstError, 1.0f);
+            }
+
+            resolvedApiKey = credentialResult.Value;
+        }
+
+        var candidateEndpoint = selectedCandidate.Endpoint?.ToString();
+        if (resolvedApiKey is null &&
+            string.IsNullOrWhiteSpace(candidateEndpoint) &&
+            requestedProvider == selectedProvider)
+        {
+            return null;
+        }
+
+        return (baseSettings ?? new VKAIMEAIProviderSettings { Provider = selectedProvider }) with
+        {
+            Provider = selectedProvider,
+            ApiKey = resolvedApiKey ?? baseSettings?.ApiKey,
+            Endpoint = !string.IsNullOrWhiteSpace(candidateEndpoint) ? candidateEndpoint : baseSettings?.Endpoint
+        };
     }
 
     [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",

@@ -1,6 +1,9 @@
 #pragma warning disable MEAI001
 
 using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Net.Http;
 using Microsoft.Extensions.AI;
 using OllamaSharp;
@@ -51,6 +54,12 @@ internal sealed class OllamaProviderAdapter : IVKMEAIProviderAdapter
 
     public IImageGenerator CreateImageGenerator(VKAIMEAIProviderSettings options, HttpClient httpClient)
         => throw new NotSupportedException($"Provider '{Provider}' is not supported for image generation.");
+
+    public ValueTask<VKResult<IReadOnlyList<VKAIProviderModelInfo>>> ListModelsAsync(
+        VKAIMEAIProviderSettings options,
+        HttpClient httpClient,
+        CancellationToken cancellationToken = default)
+        => OllamaModelDiscoveryClient.ListModelsAsync(options, httpClient, cancellationToken);
 
     public int? TryExtractHttpStatusCode(Exception exception)
     {

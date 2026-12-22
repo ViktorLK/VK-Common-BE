@@ -26,6 +26,31 @@ public interface IVKEfferentAudioService
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Synthesizes text and returns a live, caller-owned <see cref="VKEfferentAudioStreamResult"/>
+    /// without buffering the entire audio payload in memory when the underlying speech engine supports streaming.
+    /// Non-streaming providers smoothly fall back to a buffered <see cref="MemoryStream"/>.
+    /// </summary>
+    async Task<VKResult<VKEfferentAudioStreamResult>> SynthesizeStreamAsync(
+        string text,
+        VKEfferentAudioArgs? args = null,
+        CancellationToken cancellationToken = default)
+    {
+        var detailed = await SynthesizeDetailedAsync(text, args, cancellationToken).ConfigureAwait(false);
+#pragma warning disable CA2000 // Ownership of VKEfferentAudioStreamResult is transferred to the caller
+        return detailed.IsFailure
+            ? VKResult.Failure<VKEfferentAudioStreamResult>(detailed.Errors)
+            : VKResult.Success(new VKEfferentAudioStreamResult
+            {
+                AudioStream = detailed.Value.CreateStream(),
+                ContentType = detailed.Value.ContentType,
+                Voice = detailed.Value.Voice,
+                CharacterCount = detailed.Value.CharacterCount,
+                Metadata = detailed.Value.Metadata
+            });
+#pragma warning restore CA2000
+    }
+
+    /// <summary>
     /// Incrementally buffers streaming LLM text deltas into speakable sentences and yields
     /// low-latency audio chunks as soon as each sentence is ready. Supports immediate cancellation (barge-in).
     /// </summary>

@@ -115,6 +115,49 @@ internal sealed class DefaultEfferentAudioService : IVKEfferentAudioService
         });
     }
 
+    public async Task<VKResult<VKEfferentAudioStreamResult>> SynthesizeStreamAsync(
+        string text,
+        VKEfferentAudioArgs? args = null,
+        CancellationToken cancellationToken = default)
+    {
+        VKGuard.NotNull(text);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var merged = args.Merge(_options);
+        var normalized = _normalizer.Normalize(text, merged);
+        if (string.IsNullOrWhiteSpace(normalized))
+        {
+            return VKResult.Failure<VKEfferentAudioStreamResult>(EfferentAudioErrors.EmptyText);
+        }
+
+        var speechArgs = BuildSpeechArgs(merged);
+        var result = await _speechEngine.SynthesizeStreamAsync(normalized, speechArgs, cancellationToken).ConfigureAwait(false);
+        if (result.IsFailure)
+        {
+            EfferentAudioDiagnostics.SynthesisFailed(_logger, result.FirstError.Code);
+            return VKResult.Failure<VKEfferentAudioStreamResult>(result.Errors);
+        }
+
+        var contentType = ResolveContentType(merged.AudioFormat);
+        if (result.Value.Metadata.TryGetValue("contentType", out var providerContentTypeObj) &&
+            providerContentTypeObj is string providerContentType &&
+            !string.IsNullOrWhiteSpace(providerContentType))
+        {
+            contentType = providerContentType;
+        }
+
+#pragma warning disable CA2000 // Ownership of VKEfferentAudioStreamResult is transferred to the caller
+        return VKResult.Success(new VKEfferentAudioStreamResult
+        {
+            AudioStream = result.Value.Stream,
+            ContentType = contentType,
+            Voice = merged.DefaultVoice,
+            CharacterCount = result.Value.CharacterCount > 0 ? result.Value.CharacterCount : normalized.Length,
+            Metadata = result.Value.Metadata
+        });
+#pragma warning restore CA2000
+    }
+
     public async IAsyncEnumerable<VKResult<VKEfferentAudioChunk>> StreamSynthesizeAsync(
         IAsyncEnumerable<string> textDeltas,
         VKEfferentAudioArgs? args = null,

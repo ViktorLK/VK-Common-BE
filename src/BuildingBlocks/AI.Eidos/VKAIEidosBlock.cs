@@ -17,6 +17,5 @@ public sealed partial class VKAIEidosBlock
         // Register only block-level orchestration and the VK.Blocks.AI seam; slice services are registered explicitly by Features (BB.06 / ARCH-08).
         services.TryAddSingleton<IVKOutputContractOrchestrator, DefaultOutputContractOrchestrator>();
         services.TryReplaceFallbackStructuredOutputProcessor<EidosStructuredOutputProcessor>();
-        builder.AddVKAIEidosDefaultFeatures();
     }
 }

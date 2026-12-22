@@ -1,6 +1,7 @@
 #pragma warning disable MEAI001
 
 using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net;
@@ -47,10 +48,24 @@ internal sealed class GoogleProviderAdapter : IVKMEAIProviderAdapter
     }
 
     public ITextToSpeechClient CreateTextToSpeechClient(VKAIMEAIProviderSettings options, HttpClient httpClient)
-        => throw new NotSupportedException($"Provider '{Provider}' is not supported for text-to-speech.");
+    {
+        VKGuard.NotNull(options);
+        VKGuard.NotNull(httpClient);
+
+        var modelId = options.SpeechModelId ?? GoogleAudioHelpers.DefaultTtsModelId;
+        var apiKey = options.ApiKey?.Reveal() ?? string.Empty;
+        return new GoogleTextToSpeechClient(httpClient, apiKey, modelId, options.Endpoint);
+    }
 
     public ISpeechToTextClient CreateSpeechToTextClient(VKAIMEAIProviderSettings options, HttpClient httpClient)
-        => throw new NotSupportedException($"Provider '{Provider}' is not supported for speech-to-text.");
+    {
+        VKGuard.NotNull(options);
+        VKGuard.NotNull(httpClient);
+
+        var modelId = options.TranscriptionModelId ?? options.ChatModelId ?? GoogleAudioHelpers.DefaultSttModelId;
+        var apiKey = options.ApiKey?.Reveal() ?? string.Empty;
+        return new GoogleSpeechToTextClient(httpClient, apiKey, modelId, options.Endpoint);
+    }
 
     public IImageGenerator CreateImageGenerator(VKAIMEAIProviderSettings options, HttpClient httpClient)
         => throw new NotSupportedException("Google image generation is not yet supported via Microsoft.Extensions.AI. Use OpenAI or AzureOpenAI.");
@@ -63,9 +78,16 @@ internal sealed class GoogleProviderAdapter : IVKMEAIProviderAdapter
         CancellationToken cancellationToken = default)
         => GoogleDecisionClient.EvaluateAsync(options, httpClient, request, timeProvider, cancellationToken);
 
+    public ValueTask<VKResult<IReadOnlyList<VKAIProviderModelInfo>>> ListModelsAsync(
+        VKAIMEAIProviderSettings options,
+        HttpClient httpClient,
+        CancellationToken cancellationToken = default)
+        => GoogleModelDiscoveryClient.ListModelsAsync(options, httpClient, cancellationToken);
+
     public int? TryExtractHttpStatusCode(Exception exception) => exception switch
     {
         GoogleEmbeddingHttpException embedEx when embedEx.StatusCode > 0 => embedEx.StatusCode,
+        GoogleAudioHttpException audioEx when audioEx.StatusCode > 0 => audioEx.StatusCode,
         Mscc.GenerativeAI.Types.GeminiApiTimeoutException geminiTimeoutEx when geminiTimeoutEx.Response is not null => (int)geminiTimeoutEx.Response.StatusCode,
         Mscc.GenerativeAI.Types.GeminiApiException geminiEx when geminiEx.Response is not null => (int)geminiEx.Response.StatusCode,
         _ => null
@@ -74,6 +96,7 @@ internal sealed class GoogleProviderAdapter : IVKMEAIProviderAdapter
     public TimeSpan? TryExtractRetryAfter(Exception exception, TimeProvider timeProvider) => exception switch
     {
         GoogleEmbeddingHttpException embedEx => ExtractRetryAfter(embedEx.RetryAfterHeader, embedEx.RetryAfterMsHeader, timeProvider),
+        GoogleAudioHttpException audioEx => ExtractRetryAfter(audioEx.RetryAfterHeader, audioEx.RetryAfterMsHeader, timeProvider),
         Mscc.GenerativeAI.Types.GeminiApiTimeoutException geminiTimeoutEx => ExtractRetryAfter(geminiTimeoutEx.Response?.Headers, timeProvider),
         Mscc.GenerativeAI.Types.GeminiApiException geminiEx => ExtractRetryAfter(geminiEx.Response?.Headers, timeProvider),
         _ => null
@@ -87,6 +110,14 @@ internal sealed class GoogleProviderAdapter : IVKMEAIProviderAdapter
                 embedEx.StatusCode,
                 embedEx.ResponseBody,
                 ExtractRetryAfter(embedEx.RetryAfterHeader, embedEx.RetryAfterMsHeader, timeProvider));
+        }
+
+        if (exception is GoogleAudioHttpException audioEx)
+        {
+            return MapStatusCode(
+                audioEx.StatusCode,
+                audioEx.ResponseBody,
+                ExtractRetryAfter(audioEx.RetryAfterHeader, audioEx.RetryAfterMsHeader, timeProvider));
         }
 
         if (exception is Mscc.GenerativeAI.Types.GeminiApiTimeoutException)

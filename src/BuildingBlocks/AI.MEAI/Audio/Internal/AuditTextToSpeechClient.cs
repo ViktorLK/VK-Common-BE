@@ -21,10 +21,42 @@ internal sealed class AuditTextToSpeechClient(
     ITextToSpeechClient innerClient,
     ILogger logger,
     TimeProvider? timeProvider = null)
-    : DelegatingTextToSpeechClient(VKGuard.NotNull(innerClient))
+    : DelegatingTextToSpeechClient(VKGuard.NotNull(innerClient)), IVKStreamingSpeechClient
 {
     private readonly ILogger _logger = VKGuard.NotNull(logger);
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+
+    public bool SupportsStreaming
+        => InnerClient is IVKStreamingSpeechClient { SupportsStreaming: true }
+           || InnerClient.GetService(typeof(IVKStreamingSpeechClient)) is IVKStreamingSpeechClient { SupportsStreaming: true };
+
+    public async Task<VKStreamingSpeechResponse> SynthesizeStreamAsync(
+        string text,
+        TextToSpeechOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        VKGuard.NotNullOrWhiteSpace(text);
+        var streamingInner = InnerClient as IVKStreamingSpeechClient
+            ?? InnerClient.GetService(typeof(IVKStreamingSpeechClient)) as IVKStreamingSpeechClient
+            ?? throw new NotSupportedException("Inner text-to-speech client does not support streaming.");
+
+        var startTimestamp = _timeProvider.GetTimestamp();
+        var traceId = Activity.Current?.TraceId.ToString();
+
+        try
+        {
+            var response = await streamingInner.SynthesizeStreamAsync(text, options, cancellationToken).ConfigureAwait(false);
+            var durationMs = _timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
+            _logger.SpeechCompleted(durationMs, response.ModelId ?? options?.ModelId, traceId);
+            return response;
+        }
+        catch (Exception ex)
+        {
+            var durationMs = _timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
+            _logger.SpeechFailed(ex, durationMs, traceId);
+            throw;
+        }
+    }
 
     public override async Task<TextToSpeechResponse> GetAudioAsync(
         string text,

@@ -5,6 +5,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="VK.Blocks.AI.MEAI.Google.UnitTests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Mscc.GenerativeAI" />
     <PackageReference Include="Mscc.GenerativeAI.Microsoft" />
     <PackageReference Include="Microsoft.Extensions.AI" />

@@ -16,9 +16,26 @@ namespace VK.Blocks.AI.MEAI.Audio.Internal;
 internal sealed class PrivacyTextToSpeechClient(
     ITextToSpeechClient innerClient,
     IVKPrivacyFilter privacyFilter)
-    : DelegatingTextToSpeechClient(VKGuard.NotNull(innerClient))
+    : DelegatingTextToSpeechClient(VKGuard.NotNull(innerClient)), IVKStreamingSpeechClient
 {
     private readonly IVKPrivacyFilter _privacyFilter = VKGuard.NotNull(privacyFilter);
+
+    public bool SupportsStreaming
+        => InnerClient is IVKStreamingSpeechClient { SupportsStreaming: true }
+           || InnerClient.GetService(typeof(IVKStreamingSpeechClient)) is IVKStreamingSpeechClient { SupportsStreaming: true };
+
+    public async Task<VKStreamingSpeechResponse> SynthesizeStreamAsync(
+        string text,
+        TextToSpeechOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        var streamingInner = InnerClient as IVKStreamingSpeechClient
+            ?? InnerClient.GetService(typeof(IVKStreamingSpeechClient)) as IVKStreamingSpeechClient
+            ?? throw new System.NotSupportedException("Inner text-to-speech client does not support streaming.");
+
+        var masked = await MaskFailClosedAsync(text, cancellationToken).ConfigureAwait(false);
+        return await streamingInner.SynthesizeStreamAsync(masked, options, cancellationToken).ConfigureAwait(false);
+    }
 
     public override async Task<TextToSpeechResponse> GetAudioAsync(
         string text,

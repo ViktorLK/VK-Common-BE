@@ -9,7 +9,7 @@ namespace VK.Blocks.AI.MEAI.OpenAI;
 /// </summary>
 // [SG Marker]
 [ExcludeFromCodeCoverage(Justification = "Marker type used for dependency resolution and metadata; contains no business logic.")]
-[VKBlockMarker(Dependencies = [typeof(VKAIMEAIBlock)], Toggleable = false)]
+[VKBlockMarker(Dependencies = [typeof(VKAIMEAIBlock)])]
 public sealed partial class VKAIMEAIOpenAIBlock
 {
 }
