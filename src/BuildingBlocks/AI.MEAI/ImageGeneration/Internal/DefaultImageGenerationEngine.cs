@@ -16,18 +16,37 @@ namespace VK.Blocks.AI.MEAI.ImageGeneration.Internal;
 /// Adapts Microsoft.Extensions.AI IImageGenerator to the pure VK.Blocks.AI IVKImageGenerationEngine port.
 /// Adheres to CS.01, CS.03, CS.06, AP.01.
 /// </summary>
-internal sealed class DefaultImageGenerationEngine(
-    IImageGenerator client,
-    IServiceProvider serviceProvider,
-    TimeProvider? timeProvider = null,
-    VKImageGenerationOptions? imageOptions = null,
-    VKAIMEAIOptions? extensionsOptions = null) : IVKImageGenerationEngine
+internal sealed class DefaultImageGenerationEngine : IVKImageGenerationEngine
 {
-    private readonly IImageGenerator _defaultClient = VKGuard.NotNull(client);
-    private readonly IServiceProvider _serviceProvider = VKGuard.NotNull(serviceProvider);
-    private readonly TimeProvider _timeProvider = timeProvider ?? serviceProvider.GetService<TimeProvider>() ?? TimeProvider.System;
-    private readonly VKImageGenerationOptions? _imageOptions = imageOptions ?? serviceProvider.GetService<VKImageGenerationOptions>();
-    private readonly VKAIMEAIOptions? _extensionsOptions = extensionsOptions ?? serviceProvider.GetService<VKAIMEAIOptions>();
+    private readonly IImageGenerator? _defaultClient;
+    private readonly IServiceProvider _serviceProvider;
+    private readonly TimeProvider _timeProvider;
+    private readonly VKImageGenerationOptions? _imageOptions;
+    private readonly VKAIMEAIOptions? _extensionsOptions;
+
+    [ActivatorUtilitiesConstructor]
+    public DefaultImageGenerationEngine(
+        IServiceProvider serviceProvider,
+        TimeProvider? timeProvider = null,
+        VKImageGenerationOptions? imageOptions = null,
+        VKAIMEAIOptions? extensionsOptions = null)
+        : this(null, serviceProvider, timeProvider, imageOptions, extensionsOptions)
+    {
+    }
+
+    internal DefaultImageGenerationEngine(
+        IImageGenerator? client,
+        IServiceProvider serviceProvider,
+        TimeProvider? timeProvider = null,
+        VKImageGenerationOptions? imageOptions = null,
+        VKAIMEAIOptions? extensionsOptions = null)
+    {
+        _defaultClient = client;
+        _serviceProvider = VKGuard.NotNull(serviceProvider);
+        _timeProvider = timeProvider ?? serviceProvider.GetService<TimeProvider>() ?? TimeProvider.System;
+        _imageOptions = imageOptions ?? serviceProvider.GetService<VKImageGenerationOptions>();
+        _extensionsOptions = extensionsOptions ?? serviceProvider.GetService<VKAIMEAIOptions>();
+    }
 
     private IImageGenerator ResolveClient(VKAIProviderType? provider)
     {
@@ -36,7 +55,10 @@ internal sealed class DefaultImageGenerationEngine(
             return _serviceProvider.GetKeyedService<IImageGenerator>(provider.Value)
                 ?? throw new NotSupportedException($"AI provider '{provider.Value}' is not configured.");
         }
-        return _defaultClient;
+
+        return _defaultClient
+            ?? _serviceProvider.GetService<IImageGenerator>()
+            ?? throw new NotSupportedException("No default image generator client is configured.");
     }
 
     public async Task<VKResult<VKImageGenerationResponse>> GenerateAsync(

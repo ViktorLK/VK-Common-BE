@@ -14,18 +14,37 @@ namespace VK.Blocks.AI.MEAI.Text.Internal;
 /// Adapts Microsoft.Extensions.AI IChatClient to the pure VK.Blocks.AI IVKTextEngine port.
 /// Adheres to CS.01, CS.03.
 /// </summary>
-internal sealed class DefaultTextEngine(
-    IChatClient chatClient,
-    IServiceProvider serviceProvider,
-    VKTextOptions? textOptions = null,
-    VKAIMEAIOptions? extensionsOptions = null,
-    TimeProvider? timeProvider = null) : IVKTextEngine
+internal sealed class DefaultTextEngine : IVKTextEngine
 {
-    private readonly IChatClient _defaultChatClient = VKGuard.NotNull(chatClient);
-    private readonly IServiceProvider _serviceProvider = VKGuard.NotNull(serviceProvider);
-    private readonly VKTextOptions? _textOptions = textOptions ?? serviceProvider.GetService<VKTextOptions>();
-    private readonly VKAIMEAIOptions? _extensionsOptions = extensionsOptions ?? serviceProvider.GetService<VKAIMEAIOptions>();
-    private readonly TimeProvider _timeProvider = timeProvider ?? serviceProvider.GetService<TimeProvider>() ?? TimeProvider.System;
+    private readonly IChatClient? _defaultChatClient;
+    private readonly IServiceProvider _serviceProvider;
+    private readonly VKTextOptions? _textOptions;
+    private readonly VKAIMEAIOptions? _extensionsOptions;
+    private readonly TimeProvider _timeProvider;
+
+    [ActivatorUtilitiesConstructor]
+    public DefaultTextEngine(
+        IServiceProvider serviceProvider,
+        VKTextOptions? textOptions = null,
+        VKAIMEAIOptions? extensionsOptions = null,
+        TimeProvider? timeProvider = null)
+        : this(chatClient: null, serviceProvider, textOptions, extensionsOptions, timeProvider)
+    {
+    }
+
+    internal DefaultTextEngine(
+        IChatClient? chatClient,
+        IServiceProvider serviceProvider,
+        VKTextOptions? textOptions = null,
+        VKAIMEAIOptions? extensionsOptions = null,
+        TimeProvider? timeProvider = null)
+    {
+        _defaultChatClient = chatClient;
+        _serviceProvider = VKGuard.NotNull(serviceProvider);
+        _textOptions = textOptions ?? serviceProvider.GetService<VKTextOptions>();
+        _extensionsOptions = extensionsOptions ?? serviceProvider.GetService<VKAIMEAIOptions>();
+        _timeProvider = timeProvider ?? serviceProvider.GetService<TimeProvider>() ?? TimeProvider.System;
+    }
 
     private IChatClient ResolveChatClient(VKAIProviderType? provider)
     {
@@ -34,7 +53,19 @@ internal sealed class DefaultTextEngine(
             return _serviceProvider.GetKeyedService<IChatClient>(provider.Value)
                 ?? throw new NotSupportedException($"AI provider '{provider.Value}' is not configured.");
         }
-        return _defaultChatClient;
+
+        if (_defaultChatClient is not null)
+        {
+            return _defaultChatClient;
+        }
+
+        if (_extensionsOptions is { ProviderSettings.Count: 0 })
+        {
+            throw new InvalidOperationException("No AI providers configured in VKAIMEAIOptions.Providers.");
+        }
+
+        return _serviceProvider.GetService<IChatClient>()
+            ?? throw new InvalidOperationException("No AI providers configured in VKAIMEAIOptions.Providers.");
     }
 
     public async Task<VKResult<VKTextResponse>> GenerateAsync(
@@ -44,11 +75,34 @@ internal sealed class DefaultTextEngine(
     {
         VKGuard.NotNull(prompt);
 
+        IChatClient? dynamicClient = null;
         try
         {
-            var effectiveProvider = (args as IVKAIProviderOptions)?.Provider ?? _textOptions?.Provider;
-            var options = BuildOptions(args, effectiveProvider);
-            var client = ResolveChatClient(effectiveProvider);
+            var explicitProvider = (args as IVKAIProviderOptions)?.Provider;
+            var fallbackProvider = explicitProvider ?? _textOptions?.Provider;
+            var textModelId = (args as VKTextArgs)?.ModelId;
+            var options = BuildOptions(args, fallbackProvider);
+            IChatClient client;
+
+            var dynamicResolved = await AIMEAIClientFactory
+                .TryResolveDynamicChatClientAsync(explicitProvider, textModelId, _extensionsOptions, _serviceProvider, cancellationToken)
+                .ConfigureAwait(false);
+            if (dynamicResolved.HasValue)
+            {
+                dynamicClient = dynamicResolved.Value.Client;
+                client = dynamicClient;
+                if (string.IsNullOrWhiteSpace(textModelId) &&
+                    !string.IsNullOrWhiteSpace(dynamicResolved.Value.Settings.ChatModelId))
+                {
+                    options ??= new ChatOptions();
+                    options.ModelId = dynamicResolved.Value.Settings.ChatModelId;
+                }
+            }
+            else
+            {
+                client = ResolveChatClient(fallbackProvider);
+            }
+
             var response = await client.GetResponseAsync(prompt, options, cancellationToken).ConfigureAwait(false);
             var content = response.Text ?? string.Empty;
 
@@ -72,6 +126,10 @@ internal sealed class DefaultTextEngine(
         {
             return AIMEAIErrorMapper.MapToResult<VKTextResponse>(ex, _timeProvider, _serviceProvider.GetServices<IVKMEAIProviderAdapter>());
         }
+        finally
+        {
+            dynamicClient?.Dispose();
+        }
     }
 
     public async IAsyncEnumerable<VKResult<VKTextResponse>> GenerateStreamingAsync(
@@ -81,14 +139,37 @@ internal sealed class DefaultTextEngine(
     {
         VKGuard.NotNull(prompt);
 
-        var effectiveProvider = (args as IVKAIProviderOptions)?.Provider ?? _textOptions?.Provider;
+        var explicitProvider = (args as IVKAIProviderOptions)?.Provider;
+        var fallbackProvider = explicitProvider ?? _textOptions?.Provider;
+        var textModelId = (args as VKTextArgs)?.ModelId;
+        IChatClient? dynamicClient = null;
         IAsyncEnumerator<ChatResponseUpdate>? enumerator = null;
         Exception? caughtInitException = null;
 
         try
         {
-            var options = BuildOptions(args, effectiveProvider);
-            var client = ResolveChatClient(effectiveProvider);
+            var options = BuildOptions(args, fallbackProvider);
+            IChatClient client;
+
+            var dynamicResolved = await AIMEAIClientFactory
+                .TryResolveDynamicChatClientAsync(explicitProvider, textModelId, _extensionsOptions, _serviceProvider, cancellationToken)
+                .ConfigureAwait(false);
+            if (dynamicResolved.HasValue)
+            {
+                dynamicClient = dynamicResolved.Value.Client;
+                client = dynamicClient;
+                if (string.IsNullOrWhiteSpace(textModelId) &&
+                    !string.IsNullOrWhiteSpace(dynamicResolved.Value.Settings.ChatModelId))
+                {
+                    options ??= new ChatOptions();
+                    options.ModelId = dynamicResolved.Value.Settings.ChatModelId;
+                }
+            }
+            else
+            {
+                client = ResolveChatClient(fallbackProvider);
+            }
+
             enumerator = client.GetStreamingResponseAsync(prompt, options, cancellationToken)
                 .GetAsyncEnumerator(cancellationToken);
         }
@@ -99,12 +180,14 @@ internal sealed class DefaultTextEngine(
 
         if (caughtInitException is not null)
         {
+            dynamicClient?.Dispose();
             yield return AIMEAIErrorMapper.MapToResult<VKTextResponse>(caughtInitException, _timeProvider, _serviceProvider.GetServices<IVKMEAIProviderAdapter>());
             yield break;
         }
 
         if (enumerator is null)
         {
+            dynamicClient?.Dispose();
             yield break;
         }
 
@@ -172,6 +255,15 @@ internal sealed class DefaultTextEngine(
             try
             {
                 await enumerator.DisposeAsync().ConfigureAwait(false);
+            }
+            catch
+            {
+                // Suppress disposal exceptions on abort.
+            }
+
+            try
+            {
+                dynamicClient?.Dispose();
             }
             catch
             {

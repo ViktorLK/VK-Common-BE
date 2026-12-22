@@ -1,6 +1,7 @@
 #pragma warning disable MEAI001
 
 using System;
+using System.Collections.Generic;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -47,4 +48,10 @@ internal sealed class OpenAIProviderAdapter : IVKMEAIProviderAdapter
         TimeProvider timeProvider,
         CancellationToken cancellationToken = default)
         => OpenAIDecisionClient.EvaluateAsync(options, httpClient, request, timeProvider, cancellationToken);
+
+    public ValueTask<VKResult<IReadOnlyList<VKAIProviderModelInfo>>> ListModelsAsync(
+        VKAIMEAIProviderSettings options,
+        HttpClient httpClient,
+        CancellationToken cancellationToken = default)
+        => OpenAIModelDiscoveryClient.ListModelsAsync(Provider, options, httpClient, cancellationToken);
 }

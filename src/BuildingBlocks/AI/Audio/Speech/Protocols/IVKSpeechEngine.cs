@@ -23,6 +23,21 @@ public interface IVKSpeechEngine
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Generates speech from text and returns a live, caller-owned audio <see cref="System.IO.Stream"/>
+    /// (wrapped in <see cref="VKSpeechResult"/>) without buffering the complete payload in memory when
+    /// supported by the underlying provider. Non-streaming providers smoothly fall back to <see cref="GenerateSpeechAsync"/>.
+    /// </summary>
+    /// <param name="text">The text to synthesize.</param>
+    /// <param name="args">Execution arguments and overrides.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A <see cref="VKResult{T}"/> containing the live speech stream result.</returns>
+    Task<VKResult<VKSpeechResult>> SynthesizeStreamAsync(
+        string text,
+        VKSpeechArgs? args = null,
+        CancellationToken cancellationToken = default)
+        => GenerateSpeechAsync(text, args, cancellationToken);
+
+    /// <summary>
     /// Generates speech from text as a stream of chunks.
     /// </summary>
     /// <param name="text">The text to synthesize.</param>

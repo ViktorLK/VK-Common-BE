@@ -14,41 +14,93 @@ namespace VK.Blocks.AI.MEAI.Chat.Internal;
 /// Adapts Microsoft.Extensions.AI IChatClient to the pure VK.Blocks.AI IVKChatEngine port.
 /// Adheres to CS.01, CS.03, CS.06, AP.01, and maps all VKChatArgs options, tool calls, and token usage.
 /// </summary>
-internal sealed class DefaultChatEngine(
-    IChatClient chatClient,
-    IVKJsonSerializer jsonSerializer,
-    IServiceProvider serviceProvider,
-    VKAIMEAIOptions? extensionsOptions = null,
-    VKChatOptions? chatOptions = null,
-    IEnumerable<IVKAtomicTool>? registeredTools = null,
-    IEnumerable<IVKAtomicToolFilter>? toolFilters = null,
-    IEnumerable<IVKMEAIProviderAdapter>? providerAdapters = null,
-    ResponseSchemaCache? schemaCache = null,
-    IVKAtomicToolApprovalHandler? approvalHandler = null,
-    VKAIMEAIAtomicToolsOptions? atomicToolsOptions = null,
-    TimeProvider? timeProvider = null,
-    IVKAIRoutingPolicy? routingPolicy = null) : IVKChatEngine
+internal sealed class DefaultChatEngine : IVKChatEngine
 {
-    private readonly IChatClient _defaultChatClient = VKGuard.NotNull(chatClient);
-    private readonly IVKJsonSerializer _jsonSerializer = VKGuard.NotNull(jsonSerializer);
-    private readonly IServiceProvider _serviceProvider = VKGuard.NotNull(serviceProvider);
-    private readonly VKAIMEAIOptions? _extensionsOptions = extensionsOptions;
-    private readonly VKChatOptions? _chatOptions = chatOptions;
-    private readonly IEnumerable<IVKAtomicTool> _registeredTools = registeredTools ?? [];
-    private readonly IEnumerable<IVKAtomicToolFilter> _toolFilters = toolFilters ?? [];
-    private readonly IReadOnlyList<IVKMEAIProviderAdapter> _providerAdapters = [.. (providerAdapters ?? VKGuard.NotNull(serviceProvider).GetServices<IVKMEAIProviderAdapter>())];
-    private readonly ResponseSchemaCache? _schemaCache = schemaCache;
-    private readonly IVKAtomicToolApprovalHandler? _approvalHandler = approvalHandler ?? serviceProvider.GetService<IVKAtomicToolApprovalHandler>();
-    private readonly VKAIMEAIAtomicToolsOptions? _atomicToolsOptions = atomicToolsOptions ?? serviceProvider.GetService<VKAIMEAIAtomicToolsOptions>();
-    private readonly TimeProvider _timeProvider = timeProvider ?? serviceProvider.GetService<TimeProvider>() ?? TimeProvider.System;
-    private readonly IVKAIRoutingPolicy? _routingPolicy = routingPolicy ?? serviceProvider.GetService<IVKAIRoutingPolicy>();
+    private readonly IChatClient? _defaultChatClient;
+    private readonly IVKJsonSerializer _jsonSerializer;
+    private readonly IServiceProvider _serviceProvider;
+    private readonly VKAIMEAIOptions? _extensionsOptions;
+    private readonly VKChatOptions? _chatOptions;
+    private readonly IEnumerable<IVKAtomicTool> _registeredTools;
+    private readonly IEnumerable<IVKAtomicToolFilter> _toolFilters;
+    private readonly IReadOnlyList<IVKMEAIProviderAdapter> _providerAdapters;
+    private readonly ResponseSchemaCache? _schemaCache;
+    private readonly IVKAtomicToolApprovalHandler? _approvalHandler;
+    private readonly VKAIMEAIAtomicToolsOptions? _atomicToolsOptions;
+    private readonly TimeProvider _timeProvider;
+    private readonly IVKAIRoutingPolicy? _routingPolicy;
 
-    private IChatClient ResolveChatClient(VKAIProviderType? provider, string? routingProfile)
+    [ActivatorUtilitiesConstructor]
+    public DefaultChatEngine(
+        IVKJsonSerializer jsonSerializer,
+        IServiceProvider serviceProvider,
+        VKAIMEAIOptions? extensionsOptions = null,
+        VKChatOptions? chatOptions = null,
+        IEnumerable<IVKAtomicTool>? registeredTools = null,
+        IEnumerable<IVKAtomicToolFilter>? toolFilters = null,
+        IEnumerable<IVKMEAIProviderAdapter>? providerAdapters = null,
+        ResponseSchemaCache? schemaCache = null,
+        IVKAtomicToolApprovalHandler? approvalHandler = null,
+        VKAIMEAIAtomicToolsOptions? atomicToolsOptions = null,
+        TimeProvider? timeProvider = null,
+        IVKAIRoutingPolicy? routingPolicy = null)
+        : this(
+            chatClient: null,
+            jsonSerializer,
+            serviceProvider,
+            extensionsOptions,
+            chatOptions,
+            registeredTools,
+            toolFilters,
+            providerAdapters,
+            schemaCache,
+            approvalHandler,
+            atomicToolsOptions,
+            timeProvider,
+            routingPolicy)
     {
-        if (_routingPolicy is { IsNoOp: false } &&
-            (!provider.HasValue || !string.IsNullOrWhiteSpace(routingProfile)))
+    }
+
+    internal DefaultChatEngine(
+        IChatClient? chatClient,
+        IVKJsonSerializer jsonSerializer,
+        IServiceProvider serviceProvider,
+        VKAIMEAIOptions? extensionsOptions = null,
+        VKChatOptions? chatOptions = null,
+        IEnumerable<IVKAtomicTool>? registeredTools = null,
+        IEnumerable<IVKAtomicToolFilter>? toolFilters = null,
+        IEnumerable<IVKMEAIProviderAdapter>? providerAdapters = null,
+        ResponseSchemaCache? schemaCache = null,
+        IVKAtomicToolApprovalHandler? approvalHandler = null,
+        VKAIMEAIAtomicToolsOptions? atomicToolsOptions = null,
+        TimeProvider? timeProvider = null,
+        IVKAIRoutingPolicy? routingPolicy = null)
+    {
+        _defaultChatClient = chatClient;
+        _jsonSerializer = VKGuard.NotNull(jsonSerializer);
+        _serviceProvider = VKGuard.NotNull(serviceProvider);
+        _extensionsOptions = extensionsOptions;
+        _chatOptions = chatOptions;
+        _registeredTools = registeredTools ?? [];
+        _toolFilters = toolFilters ?? [];
+        _providerAdapters = [.. (providerAdapters ?? _serviceProvider.GetServices<IVKMEAIProviderAdapter>())];
+        _schemaCache = schemaCache;
+        _approvalHandler = approvalHandler ?? _serviceProvider.GetService<IVKAtomicToolApprovalHandler>();
+        _atomicToolsOptions = atomicToolsOptions ?? _serviceProvider.GetService<VKAIMEAIAtomicToolsOptions>();
+        _timeProvider = timeProvider ?? _serviceProvider.GetService<TimeProvider>() ?? TimeProvider.System;
+        _routingPolicy = routingPolicy ?? _serviceProvider.GetService<IVKAIRoutingPolicy>();
+    }
+
+    private bool ShouldUseRoutingPolicy(VKAIProviderType? provider, string? routingProfile)
+        => _routingPolicy is { IsNoOp: false } &&
+           (_defaultChatClient is not null || _extensionsOptions is { ProviderSettings.Count: > 0 }) &&
+           (!provider.HasValue || !string.IsNullOrWhiteSpace(routingProfile));
+
+    private IChatClient ResolveStaticChatClient(VKAIProviderType? provider, string? routingProfile)
+    {
+        if (ShouldUseRoutingPolicy(provider, routingProfile))
         {
-            return _defaultChatClient;
+            return GetDefaultChatClient();
         }
 
         if (provider.HasValue)
@@ -56,7 +108,24 @@ internal sealed class DefaultChatEngine(
             return _serviceProvider.GetKeyedService<IChatClient>(provider.Value)
                 ?? throw new NotSupportedException($"AI provider '{provider.Value}' is not configured.");
         }
-        return _defaultChatClient;
+
+        return GetDefaultChatClient();
+    }
+
+    private IChatClient GetDefaultChatClient()
+    {
+        if (_defaultChatClient is not null)
+        {
+            return _defaultChatClient;
+        }
+
+        if (_extensionsOptions is { ProviderSettings.Count: 0 })
+        {
+            throw new InvalidOperationException("No AI providers configured in VKAIMEAIOptions.Providers.");
+        }
+
+        return _serviceProvider.GetService<IChatClient>()
+            ?? throw new InvalidOperationException("No AI providers configured in VKAIMEAIOptions.Providers.");
     }
 
     public async Task<VKResult<VKChatResponse>> SendAsync(
@@ -66,6 +135,7 @@ internal sealed class DefaultChatEngine(
     {
         VKGuard.NotNull(messages);
 
+        IChatClient? dynamicClient = null;
         try
         {
             var chatMessages = ChatMessageMapper.Map(messages);
@@ -75,8 +145,36 @@ internal sealed class DefaultChatEngine(
             }
 
             var options = BuildChatOptions(args);
+            var explicitProvider = args?.Provider;
+            var fallbackProvider = explicitProvider ?? _chatOptions?.Provider;
+            IChatClient client;
 
-            var client = ResolveChatClient(args?.Provider ?? _chatOptions?.Provider, args?.RoutingProfile);
+            if (!ShouldUseRoutingPolicy(explicitProvider, args?.RoutingProfile))
+            {
+                var dynamicResolved = await AIMEAIClientFactory
+                    .TryResolveDynamicChatClientAsync(explicitProvider, args?.ModelId, _extensionsOptions, _serviceProvider, cancellationToken)
+                    .ConfigureAwait(false);
+                if (dynamicResolved.HasValue)
+                {
+                    dynamicClient = dynamicResolved.Value.Client;
+                    client = dynamicClient;
+                    if (string.IsNullOrWhiteSpace(args?.ModelId) &&
+                        !string.IsNullOrWhiteSpace(dynamicResolved.Value.Settings.ChatModelId))
+                    {
+                        options ??= new ChatOptions();
+                        options.ModelId = dynamicResolved.Value.Settings.ChatModelId;
+                    }
+                }
+                else
+                {
+                    client = ResolveStaticChatClient(fallbackProvider, args?.RoutingProfile);
+                }
+            }
+            else
+            {
+                client = ResolveStaticChatClient(fallbackProvider, args?.RoutingProfile);
+            }
+
             var response = await client.GetResponseAsync(chatMessages, options, cancellationToken).ConfigureAwait(false);
             var result = ChatMessageMapper.MapToVKResponse(response);
 
@@ -85,6 +183,10 @@ internal sealed class DefaultChatEngine(
         catch (Exception ex)
         {
             return AIMEAIErrorMapper.MapToResult<VKChatResponse>(ex, _timeProvider, _providerAdapters);
+        }
+        finally
+        {
+            dynamicClient?.Dispose();
         }
     }
 
@@ -95,6 +197,7 @@ internal sealed class DefaultChatEngine(
     {
         VKGuard.NotNull(messages);
 
+        IChatClient? dynamicClient = null;
         IAsyncEnumerator<ChatResponseUpdate>? enumerator = null;
         Exception? caughtInitException = null;
         bool hasEmptyMessages = false;
@@ -109,7 +212,36 @@ internal sealed class DefaultChatEngine(
             else
             {
                 var options = BuildChatOptions(args);
-                var client = ResolveChatClient(args?.Provider ?? _chatOptions?.Provider, args?.RoutingProfile);
+                var explicitProvider = args?.Provider;
+                var fallbackProvider = explicitProvider ?? _chatOptions?.Provider;
+                IChatClient client;
+
+                if (!ShouldUseRoutingPolicy(explicitProvider, args?.RoutingProfile))
+                {
+                    var dynamicResolved = await AIMEAIClientFactory
+                        .TryResolveDynamicChatClientAsync(explicitProvider, args?.ModelId, _extensionsOptions, _serviceProvider, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (dynamicResolved.HasValue)
+                    {
+                        dynamicClient = dynamicResolved.Value.Client;
+                        client = dynamicClient;
+                        if (string.IsNullOrWhiteSpace(args?.ModelId) &&
+                            !string.IsNullOrWhiteSpace(dynamicResolved.Value.Settings.ChatModelId))
+                        {
+                            options ??= new ChatOptions();
+                            options.ModelId = dynamicResolved.Value.Settings.ChatModelId;
+                        }
+                    }
+                    else
+                    {
+                        client = ResolveStaticChatClient(fallbackProvider, args?.RoutingProfile);
+                    }
+                }
+                else
+                {
+                    client = ResolveStaticChatClient(fallbackProvider, args?.RoutingProfile);
+                }
+
                 enumerator = client.GetStreamingResponseAsync(chatMessages, options, cancellationToken)
                     .GetAsyncEnumerator(cancellationToken);
             }
@@ -121,18 +253,21 @@ internal sealed class DefaultChatEngine(
 
         if (hasEmptyMessages)
         {
+            dynamicClient?.Dispose();
             yield return VKResult.Failure<VKChatStreamingResponse>(VKAIErrors.InvalidRequest("Messages must not be empty."));
             yield break;
         }
 
         if (caughtInitException is not null)
         {
+            dynamicClient?.Dispose();
             yield return AIMEAIErrorMapper.MapToResult<VKChatStreamingResponse>(caughtInitException, _timeProvider, _providerAdapters);
             yield break;
         }
 
         if (enumerator is null)
         {
+            dynamicClient?.Dispose();
             yield break;
         }
 
@@ -267,6 +402,15 @@ internal sealed class DefaultChatEngine(
             {
                 // Suppress disposal exceptions after terminal yield or abort.
             }
+
+            try
+            {
+                dynamicClient?.Dispose();
+            }
+            catch
+            {
+                // Suppress disposal exceptions after terminal yield or abort.
+            }
         }
     }
 
@@ -277,6 +421,7 @@ internal sealed class DefaultChatEngine(
     {
         VKGuard.NotNull(messages);
 
+        IChatClient? dynamicClient = null;
         try
         {
             var chatMessages = ChatMessageMapper.Map(messages);
@@ -286,12 +431,42 @@ internal sealed class DefaultChatEngine(
             }
 
             var options = BuildChatOptions(args) ?? new ChatOptions();
+            var explicitProvider = args?.Provider;
+            var fallbackProvider = explicitProvider ?? _chatOptions?.Provider;
+            VKAIProviderType? dynamicProvider = null;
+            IChatClient client;
+
+            if (!ShouldUseRoutingPolicy(explicitProvider, args?.RoutingProfile))
+            {
+                var dynamicResolved = await AIMEAIClientFactory
+                    .TryResolveDynamicChatClientAsync(explicitProvider, args?.ModelId, _extensionsOptions, _serviceProvider, cancellationToken)
+                    .ConfigureAwait(false);
+                if (dynamicResolved.HasValue)
+                {
+                    dynamicClient = dynamicResolved.Value.Client;
+                    dynamicProvider = dynamicResolved.Value.Settings.Provider;
+                    client = dynamicClient;
+                    if (string.IsNullOrWhiteSpace(args?.ModelId) &&
+                        !string.IsNullOrWhiteSpace(dynamicResolved.Value.Settings.ChatModelId))
+                    {
+                        options.ModelId = dynamicResolved.Value.Settings.ChatModelId;
+                    }
+                }
+                else
+                {
+                    client = ResolveStaticChatClient(fallbackProvider, args?.RoutingProfile);
+                }
+            }
+            else
+            {
+                client = ResolveStaticChatClient(fallbackProvider, args?.RoutingProfile);
+            }
 
             if (options.ResponseFormat is null)
             {
                 var rawSchema = AIJsonUtilities.CreateJsonSchema(typeof(T)).GetRawText();
-                var effectiveProvider = ChatOptionsTranslator.ResolveEffectiveProvider(
-                    args?.Provider ?? _chatOptions?.Provider,
+                var effectiveProvider = dynamicProvider ?? ChatOptionsTranslator.ResolveEffectiveProvider(
+                    fallbackProvider,
                     args?.ModelId ?? _chatOptions?.ModelId,
                     _extensionsOptions);
                 var translatedSchema = _schemaCache is not null
@@ -307,8 +482,6 @@ internal sealed class DefaultChatEngine(
                 }
             }
 
-
-            var client = ResolveChatClient(args?.Provider ?? _chatOptions?.Provider, args?.RoutingProfile);
             var response = await client.GetResponseAsync(chatMessages, options, cancellationToken).ConfigureAwait(false);
             var text = response.Text;
 
@@ -360,6 +533,10 @@ internal sealed class DefaultChatEngine(
         catch (Exception ex)
         {
             return AIMEAIErrorMapper.MapToResult<VKChatStructuredResponse<T>>(ex, _timeProvider, _providerAdapters);
+        }
+        finally
+        {
+            dynamicClient?.Dispose();
         }
     }
 

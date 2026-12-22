@@ -99,7 +99,7 @@ internal sealed class IntentPipelineStage<TIntent> : IVKPsychePipelineStage
             return VKResult.Success();
         }
 
-        var input = context.Request.UserInput;
+        var input = context.EffectiveUserInput;
         if (string.IsNullOrWhiteSpace(input))
         {
             return VKResult.Success();

@@ -33,7 +33,7 @@ internal sealed class AfferentTokenicsPipelineStage : IVKPsychePipelineStage
         VKGuard.NotNull(context);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var input = context.State<string>() ?? context.Request.UserInput;
+        var input = context.State<string>() ?? context.EffectiveUserInput;
         if (string.IsNullOrWhiteSpace(input))
         {
             return Task.FromResult(VKResult.Success());

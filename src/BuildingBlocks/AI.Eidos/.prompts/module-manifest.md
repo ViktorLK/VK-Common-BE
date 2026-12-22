@@ -6,7 +6,7 @@ Pure zero-I/O capability block governing response contracts, explicit-opt-in mod
 
 ## 1. Ownership
 - **Owns**: OWN-OUTPUT-CONTRACT, OWN-OUTPUT-NEGOTIATION, OWN-OUTPUT-PARSE
-- **Delegates**: OWN-PORT-CONTRACT → AI, OWN-PORT-ERRORS → AI, OWN-CATALOG → AI, OWN-PROVIDER-TRANSLATION → AI.MEAI, OWN-MODEL-CALL → AI.MEAI, OWN-TRANSPORT-RESILIENCE → AI.MEAI, OWN-CONN-HEALTH → AI.Synapse, OWN-OUTPUT-EFFECTS → AI.Efferent, OWN-AUDIT-PERSISTENCE → Host
+- **Delegates**: OWN-PORT-CONTRACT → AI, OWN-PORT-ERRORS → AI, OWN-CATALOG → AI, OWN-PROVIDER-TRANSLATION → AI.MEAI, OWN-MODEL-CALL → AI.MEAI, OWN-TRANSPORT-RESILIENCE → AI.MEAI, OWN-CONN-HEALTH → AI.Synapse, OWN-OUTPUT-EFFECTS → AI.Cortex, OWN-AUDIT-PERSISTENCE → Host
 
 ## 2. Boundaries
 - **Non-goals**: Implicit model re-invocation or repair loops (reconsider only if a dedicated orchestration layer outside per-turn pipelines requires closed-loop retries), and automatic silent degradation to prompt-based JSON mode (reconsider only if an ecosystem-wide fallback policy is adopted).

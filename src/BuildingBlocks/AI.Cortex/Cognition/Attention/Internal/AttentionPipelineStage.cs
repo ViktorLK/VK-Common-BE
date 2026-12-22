@@ -82,7 +82,7 @@ internal sealed class AttentionPipelineStage : IVKPsychePipelineStage
             return VKResult.Success();
         }
 
-        var input = context.Request.UserInput ?? string.Empty;
+        var input = context.EffectiveUserInput ?? string.Empty;
         var focusResult = await _attentionFilter
             .FocusAsync(input, candidates, attentionArgs, cancellationToken)
             .ConfigureAwait(false);

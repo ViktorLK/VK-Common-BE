@@ -22,6 +22,7 @@ internal sealed class DefaultEmbeddingsEngine(
 {
     private readonly IEmbeddingGenerator<string, Embedding<float>> _defaultGenerator = VKGuard.NotNull(generator);
     private readonly IServiceProvider? _serviceProvider = serviceProvider;
+    private readonly VKAIMEAIOptions? _extensionsOptions = serviceProvider?.GetService<VKAIMEAIOptions>();
     private readonly TimeProvider _timeProvider = timeProvider ?? serviceProvider?.GetService<TimeProvider>() ?? TimeProvider.System;
 
     public async Task<VKResult<VKVector>> GenerateAsync(string text, CancellationToken cancellationToken = default)
@@ -34,9 +35,32 @@ internal sealed class DefaultEmbeddingsEngine(
                 traceId: Activity.Current?.TraceId.ToString(),
                 operationName: "AIMEAI.Embeddings.GenerateAsync"));
 
+        IEmbeddingGenerator<string, Embedding<float>>? dynamicGenerator = null;
         try
         {
-            var generated = await _defaultGenerator.GenerateAsync([text], cancellationToken: cancellationToken).ConfigureAwait(false);
+            var activeGenerator = _defaultGenerator;
+            EmbeddingGenerationOptions? generationOptions = null;
+
+            if (_serviceProvider is not null)
+            {
+                var dynamicResolved = await AIMEAIClientFactory
+                    .TryResolveDynamicEmbeddingGeneratorAsync(null, null, _extensionsOptions, _serviceProvider, cancellationToken)
+                    .ConfigureAwait(false);
+                if (dynamicResolved.HasValue)
+                {
+                    dynamicGenerator = dynamicResolved.Value.Generator;
+                    activeGenerator = dynamicGenerator;
+                    if (!string.IsNullOrWhiteSpace(dynamicResolved.Value.Settings.EmbeddingModelId))
+                    {
+                        generationOptions = new EmbeddingGenerationOptions
+                        {
+                            ModelId = dynamicResolved.Value.Settings.EmbeddingModelId
+                        };
+                    }
+                }
+            }
+
+            var generated = await activeGenerator.GenerateAsync([text], generationOptions, cancellationToken: cancellationToken).ConfigureAwait(false);
             if (generated is null || generated.Count == 0)
             {
                 return VKResult.Failure<VKVector>(VKAIErrors.EmbeddingFailed);
@@ -59,6 +83,10 @@ internal sealed class DefaultEmbeddingsEngine(
                 ex,
                 _timeProvider,
                 _serviceProvider?.GetServices<IVKMEAIProviderAdapter>());
+        }
+        finally
+        {
+            dynamicGenerator?.Dispose();
         }
     }
 }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -31,6 +32,7 @@ internal sealed class DefaultChatTurnOrchestrator : IVKChatTurnOrchestrator
     private readonly VKAIOptions? _aiOptions;
     private readonly IVKTurnIdempotencyStore? _idempotencyStore;
     private readonly IVKStructuredOutputProcessor? _structuredOutputProcessor;
+    private readonly IVKAIAuditSink? _auditSink;
 
     public DefaultChatTurnOrchestrator(
         IVKPsychePipeline psychePipeline,
@@ -44,7 +46,8 @@ internal sealed class DefaultChatTurnOrchestrator : IVKChatTurnOrchestrator
         IVKPolicyRegistry? policyRegistry = null,
         VKAIOptions? aiOptions = null,
         IVKTurnIdempotencyStore? idempotencyStore = null,
-        IVKStructuredOutputProcessor? structuredOutputProcessor = null)
+        IVKStructuredOutputProcessor? structuredOutputProcessor = null,
+        IVKAIAuditSink? auditSink = null)
     {
         _psychePipeline = VKGuard.NotNull(psychePipeline); // [AP.01]
         _correlationAccessor = VKGuard.NotNull(correlationAccessor); // [AP.01]
@@ -58,6 +61,7 @@ internal sealed class DefaultChatTurnOrchestrator : IVKChatTurnOrchestrator
         _aiOptions = aiOptions;
         _idempotencyStore = idempotencyStore;
         _structuredOutputProcessor = structuredOutputProcessor;
+        _auditSink = auditSink;
     }
 
     /// <inheritdoc />
@@ -99,6 +103,14 @@ internal sealed class DefaultChatTurnOrchestrator : IVKChatTurnOrchestrator
         if (executionResult.IsFailure)
         {
             _logger.TurnOrchestrationFailed(request.PsycheRequest.SessionId.ToString(), traceId, executionResult.FirstError.Description);
+            await TryEmitTurnAuditAsync(
+                request,
+                traceId,
+                explicitTurnId,
+                operationKind: "cortex.chat.turn",
+                outcome: cancellationToken.IsCancellationRequested ? VKAIAuditOutcome.Cancelled : VKAIAuditOutcome.Failed,
+                elapsedMs: elapsedMs,
+                errorCode: executionResult.FirstError.Code).ConfigureAwait(false);
             return VKResult.Failure<VKChatTurnResult>(executionResult.Errors);
         }
 
@@ -116,13 +128,32 @@ internal sealed class DefaultChatTurnOrchestrator : IVKChatTurnOrchestrator
             TokensUsed = tokensUsed,
             ExecutionDurationMs = elapsedMs,
             ProfilingMetrics = psycheResponse.ProfilingMetrics,
-            StructuredData = ExtractStructuredData(psycheResponse)
+            StructuredData = ExtractStructuredData(psycheResponse),
+            AudioTranscript = psycheResponse.Metadata.TryGetValue(VKAfferentAudioConstants.TranscriptMetadataKey, out var transcriptObj)
+                ? transcriptObj as VKAfferentAudioTranscript
+                : null,
+            AudioOutput = psycheResponse.Metadata.TryGetValue(VKEfferentAudioConstants.AudioOutputMetadataKey, out var audioObj)
+                ? audioObj as VKEfferentAudioOutput
+                : null
         };
 
         if (_idempotencyStore is not null && !string.IsNullOrWhiteSpace(explicitTurnId))
         {
             await _idempotencyStore.SaveAsync(explicitTurnId, result, cancellationToken).ConfigureAwait(false);
         }
+
+        await TryEmitTurnAuditAsync(
+            request,
+            traceId,
+            explicitTurnId,
+            operationKind: "cortex.chat.turn",
+            outcome: VKAIAuditOutcome.Succeeded,
+            elapsedMs: elapsedMs,
+            psycheResponse: psycheResponse,
+            responseContent: content,
+            structuredParseStatus: result.StructuredData is not null
+                ? VKStructuredParseStatus.Succeeded
+                : VKStructuredParseStatus.None).ConfigureAwait(false);
 
         return VKResult.Success(result);
     }
@@ -173,6 +204,8 @@ internal sealed class DefaultChatTurnOrchestrator : IVKChatTurnOrchestrator
 
         var psycheRequest = PreparePsycheRequest(request, correlationContext);
 
+        double? timeToFirstTokenMs = null;
+        string? observedModelId = null;
         IAsyncEnumerator<VKResult<VKPsycheStreamingChunk>>? enumerator = null;
         try
         {
@@ -200,7 +233,18 @@ internal sealed class DefaultChatTurnOrchestrator : IVKChatTurnOrchestrator
 
                 if (moveErrors is not null)
                 {
+                    var failedElapsedMs = _timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
                     _logger.TurnOrchestrationFailed(request.PsycheRequest.SessionId.ToString(), traceId, moveErrors[0].Description);
+                    await TryEmitTurnAuditAsync(
+                        request,
+                        traceId,
+                        explicitTurnId,
+                        operationKind: "cortex.chat.turn.stream",
+                        outcome: VKAIAuditOutcome.Failed,
+                        elapsedMs: failedElapsedMs,
+                        timeToFirstTokenMs: timeToFirstTokenMs,
+                        actualModelId: observedModelId,
+                        errorCode: moveErrors[0].Code).ConfigureAwait(false);
                     yield return VKResult.Failure<VKChatTurnStreamingChunk>(moveErrors);
                     yield break;
                 }
@@ -212,14 +256,36 @@ internal sealed class DefaultChatTurnOrchestrator : IVKChatTurnOrchestrator
 
                 if (item.IsFailure)
                 {
+                    var failedElapsedMs = _timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
                     _logger.TurnOrchestrationFailed(request.PsycheRequest.SessionId.ToString(), traceId, item.FirstError.Description);
+                    await TryEmitTurnAuditAsync(
+                        request,
+                        traceId,
+                        explicitTurnId,
+                        operationKind: "cortex.chat.turn.stream",
+                        outcome: cancellationToken.IsCancellationRequested ? VKAIAuditOutcome.Cancelled : VKAIAuditOutcome.Failed,
+                        elapsedMs: failedElapsedMs,
+                        timeToFirstTokenMs: timeToFirstTokenMs,
+                        actualModelId: observedModelId,
+                        errorCode: item.FirstError.Code).ConfigureAwait(false);
                     yield return VKResult.Failure<VKChatTurnStreamingChunk>(item.Errors);
                     yield break;
                 }
 
                 var chunk = item.Value;
+                if (!string.IsNullOrWhiteSpace(chunk.ModelId))
+                {
+                    observedModelId = chunk.ModelId;
+                }
+
                 if (!chunk.IsFinal)
                 {
+                    if (timeToFirstTokenMs is null &&
+                        (!string.IsNullOrEmpty(chunk.Delta) || !string.IsNullOrEmpty(chunk.ReasoningDelta)))
+                    {
+                        timeToFirstTokenMs = _timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
+                    }
+
                     yield return VKResult.Success(new VKChatTurnStreamingChunk
                     {
                         Delta = chunk.Delta,
@@ -255,6 +321,19 @@ internal sealed class DefaultChatTurnOrchestrator : IVKChatTurnOrchestrator
                 {
                     await _idempotencyStore.SaveAsync(explicitTurnId, turnResult, cancellationToken).ConfigureAwait(false);
                 }
+
+                await TryEmitTurnAuditAsync(
+                    request,
+                    traceId,
+                    explicitTurnId,
+                    operationKind: "cortex.chat.turn.stream",
+                    outcome: VKAIAuditOutcome.Succeeded,
+                    elapsedMs: elapsedMs,
+                    timeToFirstTokenMs: timeToFirstTokenMs,
+                    psycheResponse: finalResponse,
+                    usageOverride: chunk.Usage,
+                    actualModelId: observedModelId,
+                    responseContent: content).ConfigureAwait(false);
 
                 yield return VKResult.Success(new VKChatTurnStreamingChunk
                 {
@@ -344,6 +423,15 @@ internal sealed class DefaultChatTurnOrchestrator : IVKChatTurnOrchestrator
         if (executionResult.IsFailure)
         {
             _logger.TurnOrchestrationFailed(request.PsycheRequest.SessionId.ToString(), traceId, executionResult.FirstError.Description);
+            await TryEmitTurnAuditAsync(
+                request,
+                traceId,
+                explicitTurnId,
+                operationKind: "cortex.chat.turn.structured",
+                outcome: cancellationToken.IsCancellationRequested ? VKAIAuditOutcome.Cancelled : VKAIAuditOutcome.Failed,
+                elapsedMs: elapsedMs,
+                contractName: typeof(TDto).Name,
+                errorCode: executionResult.FirstError.Code).ConfigureAwait(false);
             return VKResult.Failure<VKChatTurnResult<TDto>>(executionResult.Errors);
         }
 
@@ -354,7 +442,20 @@ internal sealed class DefaultChatTurnOrchestrator : IVKChatTurnOrchestrator
         var boundDto = ResolveStructuredDto<TDto>(psycheResponse, content);
         if (boundDto is null)
         {
-            return VKResult.Failure<VKChatTurnResult<TDto>>(VKCortexErrors.CreateDtoBindingFailed(typeof(TDto).Name));
+            var bindingError = VKCortexErrors.CreateDtoBindingFailed(typeof(TDto).Name);
+            await TryEmitTurnAuditAsync(
+                request,
+                traceId,
+                explicitTurnId,
+                operationKind: "cortex.chat.turn.structured",
+                outcome: VKAIAuditOutcome.ParseFailed,
+                elapsedMs: elapsedMs,
+                psycheResponse: psycheResponse,
+                responseContent: content,
+                contractName: typeof(TDto).Name,
+                structuredParseStatus: VKStructuredParseStatus.Failed,
+                errorCode: bindingError.Code).ConfigureAwait(false);
+            return VKResult.Failure<VKChatTurnResult<TDto>>(bindingError);
         }
 
         _logger.TurnOrchestrationCompleted(request.PsycheRequest.SessionId.ToString(), traceId, elapsedMs, tokensUsed);
@@ -375,6 +476,18 @@ internal sealed class DefaultChatTurnOrchestrator : IVKChatTurnOrchestrator
         {
             await _idempotencyStore.SaveAsync(explicitTurnId, result, cancellationToken).ConfigureAwait(false);
         }
+
+        await TryEmitTurnAuditAsync(
+            request,
+            traceId,
+            explicitTurnId,
+            operationKind: "cortex.chat.turn.structured",
+            outcome: VKAIAuditOutcome.Succeeded,
+            elapsedMs: elapsedMs,
+            psycheResponse: psycheResponse,
+            responseContent: content,
+            contractName: typeof(TDto).Name,
+            structuredParseStatus: VKStructuredParseStatus.Succeeded).ConfigureAwait(false);
 
         return VKResult.Success(result);
     }
@@ -583,4 +696,120 @@ internal sealed class DefaultChatTurnOrchestrator : IVKChatTurnOrchestrator
             VKResiliencePipelines.Default => defaultTimeout,
             _ => resiliencePolicy.Timeout?.Timeout ?? defaultTimeout
         };
+
+    private async ValueTask TryEmitTurnAuditAsync(
+        VKChatTurnRequest request,
+        string traceId,
+        string? explicitTurnId,
+        string operationKind,
+        VKAIAuditOutcome outcome,
+        double elapsedMs,
+        double? timeToFirstTokenMs = null,
+        VKPsycheResponse? psycheResponse = null,
+        VKAITokenUsage? usageOverride = null,
+        string? actualModelId = null,
+        string? responseContent = null,
+        string? contractName = null,
+        VKStructuredParseStatus structuredParseStatus = VKStructuredParseStatus.None,
+        string? errorCode = null)
+    {
+        if (_auditSink is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var chatArgs = request.PsycheRequest.GetArgs<VKChatArgs>();
+            var structuredRequest = request.PsycheRequest.GetArgs<VKStructuredOutputRequest>();
+            var usage = psycheResponse?.ChatResponse?.Usage ?? psycheResponse?.Usage ?? usageOverride;
+            var tenantId = ResolveAuditTenantId(request, chatArgs);
+            var auditId = _guidGenerator.Create();
+            var sessionId = !request.PsycheRequest.SessionId.IsEmpty
+                ? request.PsycheRequest.SessionId.ToString()
+                : null;
+
+            var record = new VKAIAuditRecord
+            {
+                AuditId = auditId,
+                TenantId = tenantId,
+                SubjectId = request.UserId,
+                SessionId = sessionId,
+                TurnId = !string.IsNullOrWhiteSpace(explicitTurnId) ? explicitTurnId : traceId,
+                TraceId = traceId,
+                SpanId = Activity.Current?.SpanId.ToString(),
+                Origin = VKAIAuditOrigin.Chat,
+                RecordKind = VKAIAuditRecordKind.Turn,
+                OperationKind = operationKind,
+                Provider = chatArgs?.Provider?.ToString(),
+                RequestedModelId = chatArgs?.ModelId,
+                ActualModelId = actualModelId
+                    ?? psycheResponse?.ChatResponse?.Message?.ModelId
+                    ?? chatArgs?.ModelId,
+                InputTokens = usage?.InputTokens,
+                OutputTokens = usage?.OutputTokens,
+                EstimatedCost = usage?.EstimatedCost,
+                DurationMs = elapsedMs,
+                TimeToFirstTokenMs = timeToFirstTokenMs,
+                FinishReason = psycheResponse?.ChatResponse?.FinishReason,
+                Outcome = outcome,
+                ErrorCode = errorCode,
+                ContractName = contractName ?? structuredRequest?.ContractName,
+                StructuredParseStatus = structuredParseStatus,
+                PersonaId = request.PsycheRequest.PersonaId?.ToString(),
+                PresetId = request.PsycheRequest.ProfileId?.ToString(),
+                DirectiveIds = ToStringList(request.PsycheRequest.DirectiveIds),
+                PatternIds = ToStringList(request.PsycheRequest.PatternIds),
+                KnowledgeIds = ToStringList(request.PsycheRequest.KnowledgeIds),
+                CaptureLevel = VKAIAuditCaptureLevel.Metadata,
+                CreatedAt = _timeProvider.GetUtcNow()
+            };
+
+            var payload = new VKAIAuditPayload
+            {
+                PayloadRefId = _guidGenerator.Create(),
+                AuditId = auditId,
+                TenantId = tenantId,
+                RequestPayload = request.PsycheRequest.UserInput,
+                ResponsePayload = responseContent
+            };
+
+            await _auditSink.EnqueueAsync(record, payload, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // Audit capture is best-effort and must never fail or disrupt a chat turn ([VST-01]).
+        }
+    }
+
+    private static string ResolveAuditTenantId(VKChatTurnRequest request, VKChatArgs? chatArgs)
+    {
+        if (!string.IsNullOrWhiteSpace(request.TenantId))
+        {
+            return request.TenantId;
+        }
+
+        if (!string.IsNullOrWhiteSpace(chatArgs?.ScopeKey?.Value))
+        {
+            return chatArgs.ScopeKey.Value.Value;
+        }
+
+        return "default";
+    }
+
+    private static string[] ToStringList<T>(IReadOnlyList<T> items)
+    {
+        if (items.Count == 0)
+        {
+            return [];
+        }
+
+        var result = new string[items.Count];
+        for (var i = 0; i < items.Count; i++)
+        {
+            result[i] = items[i]?.ToString() ?? string.Empty;
+        }
+
+        return result;
+    }
 }

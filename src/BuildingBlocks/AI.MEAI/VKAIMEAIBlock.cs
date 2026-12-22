@@ -31,12 +31,21 @@ public sealed partial class VKAIMEAIBlock
 
         // 1. TimeProvider singleton default (CS.06)
         services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<IVKAIStaticProviderCatalog, MEAIStaticProviderCatalog>();
 
         // 2. Resilient HttpClient for AI transport with per-provider transport resilience pipeline isolation (OWN-TRANSPORT-RESILIENCE, MEA-06)
         ConfigureResilientHttpClient(services, VKAIMEAIDiagnosticsConstants.HttpClientName, provider: null);
         foreach (var providerType in Enum.GetValues<VKAIProviderType>())
         {
-            ConfigureResilientHttpClient(services, VKAIMEAIDiagnosticsConstants.GetHttpClientName(providerType), providerType);
+            var clientName = VKAIMEAIDiagnosticsConstants.GetHttpClientName(providerType);
+            if (providerType == VKAIProviderType.GptSoVits)
+            {
+                // Local GPT-SoVITS synthesis runs up to 60s and should not be cancelled by the 8s chat-turn retry pipeline.
+                services.AddHttpClient(clientName, static client => client.Timeout = TimeSpan.FromSeconds(60));
+                continue;
+            }
+
+            ConfigureResilientHttpClient(services, clientName, providerType);
         }
     }
 

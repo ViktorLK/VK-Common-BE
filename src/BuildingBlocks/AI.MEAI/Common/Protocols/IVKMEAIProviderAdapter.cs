@@ -1,6 +1,7 @@
 #pragma warning disable MEAI001
 
 using System;
+using System.Collections.Generic;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -78,4 +79,14 @@ public interface IVKMEAIProviderAdapter
         TimeProvider timeProvider,
         CancellationToken cancellationToken = default)
         => ValueTask.FromResult(VKResult.Failure<VKDecisionResponse>(VKAIErrors.DecisionsNotSupported));
+
+    /// <summary>
+    /// Lists models currently available from this provider endpoint using the supplied credentials and <see cref="HttpClient"/>.
+    /// </summary>
+    ValueTask<VKResult<IReadOnlyList<VKAIProviderModelInfo>>> ListModelsAsync(
+        VKAIMEAIProviderSettings options,
+        HttpClient httpClient,
+        CancellationToken cancellationToken = default)
+        => ValueTask.FromResult(VKResult.Failure<IReadOnlyList<VKAIProviderModelInfo>>(
+            VKError.Failure("AI.MEAI.ModelDiscoveryNotSupported", $"Provider '{Provider}' does not support dynamic model listing.")));
 }

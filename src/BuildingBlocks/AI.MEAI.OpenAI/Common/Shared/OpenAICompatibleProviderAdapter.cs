@@ -1,7 +1,10 @@
 #pragma warning disable MEAI001
 
 using System;
+using System.Collections.Generic;
 using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Extensions.AI;
 using VK.Blocks.Core;
 
@@ -40,4 +43,10 @@ internal sealed class OpenAICompatibleProviderAdapter(VKAIProviderType provider 
 
     public string? TranslateResponseSchema(string rawJsonSchema)
         => OpenAISchemaSanitizer.SanitizeCompatible(rawJsonSchema);
+
+    public ValueTask<VKResult<IReadOnlyList<VKAIProviderModelInfo>>> ListModelsAsync(
+        VKAIMEAIProviderSettings options,
+        HttpClient httpClient,
+        CancellationToken cancellationToken = default)
+        => OpenAIModelDiscoveryClient.ListModelsAsync(Provider, options, httpClient, cancellationToken);
 }
