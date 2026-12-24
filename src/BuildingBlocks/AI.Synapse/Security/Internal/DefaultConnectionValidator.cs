@@ -15,11 +15,13 @@ internal sealed class DefaultConnectionValidator : IVKConnectionValidator
     private readonly HashSet<string> _byokAllowlist = new(StringComparer.Ordinal);
     private readonly HashSet<string> _platformCredentialAllowlist = new(StringComparer.OrdinalIgnoreCase);
     private readonly string _platformCredentialPrefix;
+    private readonly bool _allowLocalLoopbackEndpoints;
 
     public DefaultConnectionValidator(VKSecurityOptions options)
     {
         VKGuard.NotNull(options);
         _platformCredentialPrefix = options.PlatformCredentialPrefix.Trim();
+        _allowLocalLoopbackEndpoints = options.AllowLocalLoopbackEndpoints;
 
         if (options.AllowedEndpoints is { Count: > 0 })
         {
@@ -62,13 +64,23 @@ internal sealed class DefaultConnectionValidator : IVKConnectionValidator
             return VKResult.Success(); // Null means use default
         }
 
-        if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var uri)
-            || !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+        var trimmed = endpoint.Trim();
+        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri))
         {
             return VKResult.Failure(VKAISynapseErrors.InvalidEndpoint);
         }
 
-        if (IsRestrictedHost(uri) && !_endpointAllowlist.Contains(endpoint.Trim()))
+        var isHttps = string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase);
+        var isHttp = string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase);
+        var isLoopback = IsLoopbackHost(uri);
+        var isExplicitlyAllowlisted = _endpointAllowlist.Contains(trimmed);
+
+        if (!isHttps && !(isHttp && isLoopback && (_allowLocalLoopbackEndpoints || isExplicitlyAllowlisted)))
+        {
+            return VKResult.Failure(VKAISynapseErrors.InvalidEndpoint);
+        }
+
+        if (IsRestrictedHost(uri) && !isExplicitlyAllowlisted && !(_allowLocalLoopbackEndpoints && isLoopback))
         {
             return VKResult.Failure(VKAISynapseErrors.UnauthorizedConnection);
         }
@@ -139,6 +151,33 @@ internal sealed class DefaultConnectionValidator : IVKConnectionValidator
         }
 
         return ValidateConnectionOriginAndCredential(connection);
+    }
+
+    private static bool IsLoopbackHost(Uri uri)
+    {
+        if (uri.IsLoopback)
+        {
+            return true;
+        }
+
+        string host = uri.DnsSafeHost;
+        if (host.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
+            host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (IPAddress.TryParse(host, out var ip))
+        {
+            if (ip.IsIPv4MappedToIPv6)
+            {
+                ip = ip.MapToIPv4();
+            }
+
+            return IPAddress.IsLoopback(ip);
+        }
+
+        return false;
     }
 
     private static bool IsRestrictedHost(Uri uri)

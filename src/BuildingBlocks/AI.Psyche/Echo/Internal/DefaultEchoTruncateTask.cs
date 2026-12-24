@@ -49,11 +49,11 @@ internal sealed class DefaultEchoTruncateTask : IVKWeavingPipelineTask
                 : (!string.IsNullOrWhiteSpace(segment.Payload.Content) ? _tokenCounter.CountTokens(segment.Payload.Content) : 0);
         }
 
-        if (!string.IsNullOrWhiteSpace(context.Request.UserInput))
+        if (!string.IsNullOrWhiteSpace(context.EffectiveUserInput))
         {
             int userTokens = context.UserEchoTrace?.TokenCount is > 0
                 ? context.UserEchoTrace.TokenCount
-                : _tokenCounter.CountTokens(context.Request.UserInput);
+                : _tokenCounter.CountTokens(context.EffectiveUserInput);
             nonHistoryTokens += userTokens;
         }
 

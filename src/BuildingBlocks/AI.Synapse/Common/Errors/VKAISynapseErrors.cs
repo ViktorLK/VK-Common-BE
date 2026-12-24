@@ -46,6 +46,24 @@ public static class VKAISynapseErrors
     public static VKError CreateFallbackFailed() => FallbackFailed;
 
     /// <summary>
+    /// Creates a validation error indicating that a required AI capability slot is not configured or disabled.
+    /// </summary>
+    public static VKError CreateCapabilityNotConfigured(string capability, string? reason = null) =>
+        VKError.Validation("AISynapse.CapabilityNotConfigured", reason ?? $"AI capability '{capability}' is not configured.");
+
+    /// <summary>
+    /// Creates a validation error indicating that the chosen provider does not support the requested capability slot.
+    /// </summary>
+    public static VKError CreateUnsupportedCapability(VKAIProviderType provider, string capability) =>
+        VKError.Validation("AISynapse.UnsupportedCapability", $"Provider '{provider}' does not support capability '{capability}'.");
+
+    /// <summary>
+    /// Creates a validation error indicating that a stored connection has an invalid or missing provider.
+    /// </summary>
+    public static VKError CreateInvalidConnectionProvider(string connectionName) =>
+        VKError.Validation("AISynapse.InvalidProvider", $"Connection '{connectionName}' does not have a valid AI provider.");
+
+    /// <summary>
     /// Creates a retry exhausted error with detailed message.
     /// </summary>
     public static VKError CreateRetryExhausted(string? message) =>

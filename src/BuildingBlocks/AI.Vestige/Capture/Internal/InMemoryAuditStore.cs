@@ -31,6 +31,11 @@ internal sealed class InMemoryAuditStore(VKAICaptureOptions options) : IVKAIAudi
 
         lock (_sync)
         {
+            foreach (var payload in payloads)
+            {
+                _payloadsByAuditId[payload.AuditId] = payload;
+            }
+
             foreach (var record in records)
             {
                 _records.AddLast(record);
@@ -39,11 +44,6 @@ internal sealed class InMemoryAuditStore(VKAICaptureOptions options) : IVKAIAudi
                     _records.RemoveFirst();
                     _payloadsByAuditId.Remove(oldest.Value.AuditId);
                 }
-            }
-
-            foreach (var payload in payloads)
-            {
-                _payloadsByAuditId[payload.AuditId] = payload;
             }
         }
 
@@ -192,7 +192,7 @@ internal sealed class InMemoryAuditStore(VKAICaptureOptions options) : IVKAIAudi
             }
         }
 
-        return Task.FromResult(VKResult.Success<VKAIAuditPayload?>(null));
+        return Task.FromResult(VKResult.Failure<VKAIAuditPayload?>(VKAIVestigeErrors.PayloadNotFound));
     }
 
     private static string FormatCursor(DateTimeOffset createdAt, Guid auditId)

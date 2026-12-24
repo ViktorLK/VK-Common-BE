@@ -19,19 +19,22 @@ internal sealed class DefaultPsychePipeline : IVKPsychePipeline
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<DefaultPsychePipeline> _logger;
     private readonly IServiceProvider _services;
+    private readonly IVKTenantProvider? _tenantProvider;
 
     public DefaultPsychePipeline(
         IVKPsychePipelineExecutor executor,
         IVKGuidGenerator guidGenerator,
         TimeProvider timeProvider,
         ILogger<DefaultPsychePipeline> logger,
-        IServiceProvider services)
+        IServiceProvider services,
+        IVKTenantProvider? tenantProvider = null)
     {
         _executor = VKGuard.NotNull(executor);
         _guidGenerator = VKGuard.NotNull(guidGenerator);
         _timeProvider = VKGuard.NotNull(timeProvider);
         _logger = VKGuard.NotNull(logger);
         _services = VKGuard.NotNull(services);
+        _tenantProvider = tenantProvider;
     }
 
     public async Task<VKResult<VKPsycheResponse>> ExecuteAsync(
@@ -40,20 +43,21 @@ internal sealed class DefaultPsychePipeline : IVKPsychePipeline
     {
         VKGuard.NotNull(request);
 
+        var effectiveRequest = EnrichWithAmbientTenant(request);
         var startTimestamp = _timeProvider.GetTimestamp();
-        var traceId = request.CorrelationId ?? _guidGenerator.Create().ToString();
+        var traceId = effectiveRequest.CorrelationId ?? _guidGenerator.Create().ToString();
         var now = _timeProvider.GetUtcNow();
 
         _logger.PipelineStarted(
-            request.PersonaId,
-            request.SessionId,
+            effectiveRequest.PersonaId,
+            effectiveRequest.SessionId,
             traceId);
 
         var context = new VKPsycheContext
         {
-            Request = request,
+            Request = effectiveRequest,
             CorrelationId = traceId,
-            CreatedAt = request.CreatedAt ?? now,
+            CreatedAt = effectiveRequest.CreatedAt ?? now,
             Services = _services
         };
 
@@ -82,20 +86,21 @@ internal sealed class DefaultPsychePipeline : IVKPsychePipeline
     {
         VKGuard.NotNull(request);
 
+        var effectiveRequest = EnrichWithAmbientTenant(request);
         var startTimestamp = _timeProvider.GetTimestamp();
-        var traceId = request.CorrelationId ?? _guidGenerator.Create().ToString();
+        var traceId = effectiveRequest.CorrelationId ?? _guidGenerator.Create().ToString();
         var now = _timeProvider.GetUtcNow();
 
         _logger.PipelineStarted(
-            request.PersonaId,
-            request.SessionId,
+            effectiveRequest.PersonaId,
+            effectiveRequest.SessionId,
             traceId);
 
         var context = new VKPsycheContext
         {
-            Request = request,
+            Request = effectiveRequest,
             CorrelationId = traceId,
-            CreatedAt = request.CreatedAt ?? now,
+            CreatedAt = effectiveRequest.CreatedAt ?? now,
             Services = _services
         };
 
@@ -119,5 +124,20 @@ internal sealed class DefaultPsychePipeline : IVKPsychePipeline
             var elapsedMs = _timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
             _logger.PipelineCompleted(traceId, elapsedMs);
         }
+    }
+
+    private VKPsycheRequest EnrichWithAmbientTenant(VKPsycheRequest request)
+    {
+        if (request.GetId<VKTenantId>() is { IsEmpty: false })
+        {
+            return request;
+        }
+
+        if (_tenantProvider?.GetCurrentTenantId() is { IsEmpty: false } currentTenantId)
+        {
+            return request.WithId(currentTenantId);
+        }
+
+        return request;
     }
 }

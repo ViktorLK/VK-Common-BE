@@ -38,4 +38,8 @@ public static class VKAIVestigeErrors
     public static readonly VKError InvalidCursor = VKError.Validation(
         "AI.Vestige.Query.InvalidCursor",
         "The supplied keyset pagination cursor is malformed or invalid.");
+
+    public static readonly VKError PayloadNotFound = VKError.NotFound(
+        "AI.Vestige.Query.PayloadNotFound",
+        "No audit payload was found for the requested tenant and audit ID.");
 }

@@ -50,7 +50,7 @@ internal sealed class DefaultEchoSaveStage : IVKPsychePipelineStage // [AP.01]
     {
         VKGuard.NotNull(context); // [AP.01]
 
-        if (context.IsWeaveOnly || context.IsSandbox)
+        if (context.IsWeaveOnly || context.IsSandbox || !context.Request.PersistHistory)
         {
             return VKResult.Success(); // [CS.01]
         }
@@ -66,10 +66,10 @@ internal sealed class DefaultEchoSaveStage : IVKPsychePipelineStage // [AP.01]
 
         // 1. Auto-save User Input trace (reuse pre-built trace from EchoExtractStage or fallback)
         var userTrace = context.UserEchoTrace;
-        if (userTrace is null && !string.IsNullOrWhiteSpace(context.Request.UserInput))
+        if (userTrace is null && !string.IsNullOrWhiteSpace(context.EffectiveUserInput))
         {
-            var userTokens = _tokenCounter.CountTokens(context.Request.UserInput);
-            userTrace = _modelFactory.CreateEcho(sessionId, VKChatRole.User, context.Request.UserInput, tokenCount: userTokens, createdAt: context.CreatedAt);
+            var userTokens = _tokenCounter.CountTokens(context.EffectiveUserInput);
+            userTrace = _modelFactory.CreateEcho(sessionId, VKChatRole.User, context.EffectiveUserInput, tokenCount: userTokens, createdAt: context.CreatedAt);
         }
 
         if (userTrace is not null)

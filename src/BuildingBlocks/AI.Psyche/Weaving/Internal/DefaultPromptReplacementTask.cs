@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -33,13 +34,14 @@ internal sealed class DefaultPromptReplacementTask : IVKWeavingPipelineTask
     {
         VKGuard.NotNull(context);
 
-        var rawReplacements = context.Args<VKWeavingArgs>()?.Replacements;
+        var weavingArgs = context.Args<VKWeavingArgs>();
+        var rawReplacements = weavingArgs?.Replacements;
         if (rawReplacements is null || rawReplacements.Count == 0)
         {
             return VKResult.Success();
         }
 
-        var maxLength = context.Args<VKWeavingArgs>()?.MaxReplacementLength ?? _options.MaxReplacementLength;
+        var maxLength = weavingArgs?.MaxReplacementLength ?? _options.MaxReplacementLength;
         bool hasHeavyReplacement = false;
         foreach (var (key, value) in rawReplacements)
         {
@@ -57,11 +59,31 @@ internal sealed class DefaultPromptReplacementTask : IVKWeavingPipelineTask
             }
         }
 
-        var sanitize = context.Args<VKWeavingArgs>()?.SanitizeVariables ?? _options.SanitizeVariables;
+        var sanitize = weavingArgs?.SanitizeVariables ?? _options.SanitizeVariables;
         var replacements = sanitize ? SanitizeVariables(rawReplacements) : rawReplacements;
+
+        var enableAdvisor = weavingArgs?.EnableCacheAdvisor ?? _options.EnableCacheAdvisor;
+        HashSet<string>? activeVolatileKeys = null;
+        if (enableAdvisor)
+        {
+            var configuredVolatile = PromptReplacementVolatilityState.BuildVolatileLookup(
+                weavingArgs?.VolatileVariableNames ?? _options.VolatileVariableNames);
+            if (configuredVolatile.Count > 0)
+            {
+                foreach (var key in rawReplacements.Keys)
+                {
+                    if (configuredVolatile.Contains(key))
+                    {
+                        activeVolatileKeys ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        activeVolatileKeys.Add(key);
+                    }
+                }
+            }
+        }
 
         if (context.Segments.Count > 0)
         {
+            PromptReplacementVolatilityState? volatilityState = null;
             var updatedSegments = new List<VKPromptSegment>(context.Segments.Count);
             foreach (var seg in context.Segments)
             {
@@ -70,6 +92,10 @@ internal sealed class DefaultPromptReplacementTask : IVKWeavingPipelineTask
                     updatedSegments.Add(seg);
                     continue;
                 }
+
+                var volatileHits = activeVolatileKeys is not null
+                    ? PromptReplacementVolatilityState.FindVolatilePlaceholders(seg.Payload.Content, activeVolatileKeys)
+                    : null;
 
                 var rendered = await _templateEngine.RenderAsync(seg.Payload.Content, replacements, cancellationToken).ConfigureAwait(false);
                 if (!rendered.IsSuccess)
@@ -87,9 +113,22 @@ internal sealed class DefaultPromptReplacementTask : IVKWeavingPipelineTask
                     tokenCount = _tokenCounter.CountTokens(rendered.Value);
                 }
 
-                updatedSegments.Add(seg with { Payload = seg.Payload with { Content = rendered.Value, TokenCount = tokenCount } });
+                var updatedSegment = seg with { Payload = seg.Payload with { Content = rendered.Value, TokenCount = tokenCount } };
+                updatedSegments.Add(updatedSegment);
+
+                if (volatileHits is { Count: > 0 })
+                {
+                    volatilityState ??= new PromptReplacementVolatilityState();
+                    volatilityState.RecordHits(updatedSegment, volatileHits);
+                }
             }
+
             context.SetSegments(updatedSegments);
+
+            if (volatilityState is not null)
+            {
+                context.SetState(volatilityState);
+            }
         }
 
         return VKResult.Success();
@@ -121,9 +160,9 @@ internal sealed class DefaultPromptReplacementTask : IVKWeavingPipelineTask
 
         // 1. Strip ChatML and known control tokens
         var cleaned = input
-            .Replace(Common.Internal.PsycheConstants.ChatML.ImStart, string.Empty, System.StringComparison.OrdinalIgnoreCase)
-            .Replace(Common.Internal.PsycheConstants.ChatML.ImEnd, string.Empty, System.StringComparison.OrdinalIgnoreCase)
-            .Replace("<|endoftext|>", string.Empty, System.StringComparison.OrdinalIgnoreCase);
+            .Replace(Common.Internal.PsycheConstants.ChatML.ImStart, string.Empty, StringComparison.OrdinalIgnoreCase)
+            .Replace(Common.Internal.PsycheConstants.ChatML.ImEnd, string.Empty, StringComparison.OrdinalIgnoreCase)
+            .Replace("<|endoftext|>", string.Empty, StringComparison.OrdinalIgnoreCase);
 
         // 2. Escape XML boundaries to prevent closing tag breakout
         return cleaned

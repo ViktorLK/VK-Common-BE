@@ -8,7 +8,7 @@ namespace VK.Blocks.AI.Synapse;
 /// A marker type for the VK.Blocks.AI.Synapse building block.
 /// </summary>
 [ExcludeFromCodeCoverage]
-[VKBlockMarker(Dependencies = [typeof(VKAIBlock), typeof(VKResilienceBlock)], Toggleable = false)]
+[VKBlockMarker(Dependencies = [typeof(VKAIBlock), typeof(VKResilienceBlock)])]
 public sealed partial class VKAISynapseBlock
 {
     // [SG Hook]

@@ -13,7 +13,7 @@ namespace VK.Blocks.AI.Psyche.EFCore;
 /// Follows BB.02, AP.01, AP.02.
 /// </summary>
 [ExcludeFromCodeCoverage(Justification = "Marker type used for dependency resolution and metadata; contains no business logic.")]
-[VKBlockMarker(Dependencies = [typeof(VKAIPsycheBlock), typeof(VKPersistenceEFCoreBlock)], Toggleable = false)]
+[VKBlockMarker(Dependencies = [typeof(VKAIPsycheBlock), typeof(VKPersistenceEFCoreBlock)])]
 public sealed partial class VKAIPsycheEFCoreBlock
 {
     static partial void RegisterBlockCustom(IVKAIPsycheEFCoreBuilder builder)

@@ -11,7 +11,7 @@ namespace VK.Blocks.AI.Psyche;
 /// Follows BB.02.
 /// </summary>
 [ExcludeFromCodeCoverage(Justification = "Marker type used for dependency resolution and metadata; contains no business logic.")]
-[VKBlockMarker(Dependencies = [typeof(VKAIBlock)], Toggleable = false)]
+[VKBlockMarker(Dependencies = [typeof(VKAIBlock)])]
 public sealed partial class VKAIPsycheBlock
 {
     static partial void RegisterBlockCustom(IVKAIPsycheBuilder builder)

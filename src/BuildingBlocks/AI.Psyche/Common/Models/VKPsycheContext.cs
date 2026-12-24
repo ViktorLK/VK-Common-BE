@@ -18,6 +18,24 @@ public sealed class VKPsycheContext
     /// </summary>
     public required VKPsycheRequest Request { get; init; }
 
+    private string? _userInputOverride;
+
+    /// <summary>
+    /// Gets the effective user input for the current turn, honoring any afferent stage override
+    /// (e.g., speech-to-text transcription or guardrail sanitization) before falling back to <see cref="VKPsycheRequest.UserInput"/>.
+    /// </summary>
+    public string EffectiveUserInput => Volatile.Read(ref _userInputOverride) ?? Request.UserInput;
+
+    /// <summary>
+    /// Overrides the effective user input for downstream pipeline stages and prompt weaving.
+    /// Thread-safe via atomic reference exchange.
+    /// </summary>
+    /// <param name="userInput">The updated user input text.</param>
+    public void SetUserInput(string userInput)
+    {
+        Interlocked.Exchange(ref _userInputOverride, VKGuard.NotNull(userInput));
+    }
+
     /// <summary>
     /// Gets the mutable response builder for accumulating execution results.
     /// </summary>

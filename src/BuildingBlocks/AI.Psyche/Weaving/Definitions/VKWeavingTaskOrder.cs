@@ -21,6 +21,19 @@ public static class VKWeavingTaskOrder
     public const int Truncate = 400;
 
     /// <summary>
+    /// Defines the order for derived timeline temporal marker injection.
+    /// Runs after <see cref="Truncate"/> so markers are computed strictly from surviving history messages
+    /// without orphaned markers for pruned turns, and before <see cref="CacheAdvisor"/> and <see cref="Weaving"/>.
+    /// </summary>
+    public const int TemporalMarkers = 500;
+
+    /// <summary>
+    /// Defines the order for the non-intrusive Prompt Cache Advisor (PCA) linting step.
+    /// Runs after truncation and immediately before final tapestry assembly so only surviving segments are analyzed.
+    /// </summary>
+    public const int CacheAdvisor = 950;
+
+    /// <summary>
     /// Defines the final weaving assembly step where fragments are stitched together into the tapestry.
     /// </summary>
     public const int Weaving = 1000;

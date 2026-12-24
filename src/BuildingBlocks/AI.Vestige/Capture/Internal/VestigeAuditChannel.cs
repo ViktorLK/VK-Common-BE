@@ -17,7 +17,7 @@ internal sealed class VestigeAuditChannel
         {
             FullMode = options.DropOldestOnFull
                 ? BoundedChannelFullMode.DropOldest
-                : BoundedChannelFullMode.DropWrite,
+                : BoundedChannelFullMode.Wait,
             SingleReader = true,
             SingleWriter = false
         };

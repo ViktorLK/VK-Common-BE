@@ -36,6 +36,11 @@ public sealed record VKPsycheRequest
     public bool WeaveOnly { get; init; } = false;
 
     /// <summary>
+    /// Gets a value indicating whether this turn's dialogue echoes should be persisted to <see cref="IVKEchoStore"/>. Default is true.
+    /// </summary>
+    public bool PersistHistory { get; init; } = true;
+
+    /// <summary>
     /// Gets the optional timestamp when this request was originally initiated.
     /// If null, defaults to pipeline initiation timestamp.
     /// </summary>
