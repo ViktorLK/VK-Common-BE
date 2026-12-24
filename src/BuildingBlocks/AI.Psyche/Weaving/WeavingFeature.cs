@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.DependencyInjection;
@@ -21,8 +22,13 @@ internal sealed partial class WeavingFeature
 
         // Extractors are now handled by their respective modules (Echo, Persona, Knowledge)
 
+        // Register temporal marker strategy (replaceable by host applications / persona layers)
+        services.TryAddSingleton<IVKTemporalMarkerStrategy, DefaultTemporalMarkerStrategy>();
+
         // Register weaving pipeline tasks
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IVKWeavingPipelineTask, DefaultPromptReplacementTask>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IVKWeavingPipelineTask, DefaultTemporalMarkerWeavingTask>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IVKWeavingPipelineTask, DefaultPromptCacheAdvisorTask>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IVKWeavingPipelineTask, DefaultTapestryWeavingTask>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IVKPsychePipelineStage, DefaultWeavingStage>());
     }
@@ -48,6 +54,16 @@ internal sealed partial class WeavingFeature
         if (options.MaxReplacementLength.HasValue && options.MaxReplacementLength.Value <= 0)
         {
             failures.Add("VKWeavingOptions.MaxReplacementLength must be greater than 0 if specified.");
+        }
+
+        if (options.TemporalMarkerGapThreshold < TimeSpan.Zero)
+        {
+            failures.Add("VKWeavingOptions.TemporalMarkerGapThreshold cannot be negative.");
+        }
+
+        if (string.IsNullOrWhiteSpace(options.TemporalMarkerFormat))
+        {
+            failures.Add("VKWeavingOptions.TemporalMarkerFormat cannot be null or whitespace.");
         }
     }
 }

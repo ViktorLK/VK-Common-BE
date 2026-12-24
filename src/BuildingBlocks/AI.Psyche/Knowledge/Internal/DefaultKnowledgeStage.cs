@@ -65,9 +65,9 @@ internal sealed class DefaultKnowledgeStage : IVKPsychePipelineStage
 
         // Build texts to scan: current UserInput + recent historical Echoes
         var scanTexts = new List<string>();
-        if (!string.IsNullOrWhiteSpace(context.Request.UserInput))
+        if (!string.IsNullOrWhiteSpace(context.EffectiveUserInput))
         {
-            scanTexts.Add(context.Request.UserInput);
+            scanTexts.Add(context.EffectiveUserInput);
         }
 
         var scanDepth = context.Args<VKKnowledgeArgs>()?.KeywordScanDepth ?? _options.KeywordScanDepth;

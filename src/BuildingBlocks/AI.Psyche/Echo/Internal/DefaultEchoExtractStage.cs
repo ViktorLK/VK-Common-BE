@@ -74,7 +74,7 @@ internal sealed class DefaultEchoExtractStage : IVKPsychePipelineStage
         }
 
         // 0. Pre-build User Echo trace for current turn if UserInput exists
-        var userInput = context.Request.UserInput;
+        var userInput = context.EffectiveUserInput;
         if (!string.IsNullOrWhiteSpace(userInput))
         {
             var userTokens = _tokenCounter.CountTokens(userInput);
@@ -253,7 +253,8 @@ internal sealed class DefaultEchoExtractStage : IVKPsychePipelineStage
                 Content = renderedContent,
                 Role = echo.Role,
                 TurnIndex = i,
-                TokenCount = echo.TokenCount
+                TokenCount = echo.TokenCount,
+                CreatedAt = echo.CreatedAt
             });
         }
 

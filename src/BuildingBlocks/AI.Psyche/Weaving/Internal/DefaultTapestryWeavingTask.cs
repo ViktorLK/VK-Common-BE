@@ -40,7 +40,7 @@ internal sealed class DefaultTapestryWeavingTask : IVKWeavingPipelineTask
 
         bool hasSegments = activeSegments.Count > 0;
         bool hasEchoes = context.Echoes.Count > 0;
-        bool hasUserInput = !string.IsNullOrWhiteSpace(context.Request.UserInput);
+        bool hasUserInput = !string.IsNullOrWhiteSpace(context.EffectiveUserInput);
 
         if (!hasSegments && !hasEchoes && !hasUserInput)
         {
@@ -74,12 +74,12 @@ internal sealed class DefaultTapestryWeavingTask : IVKWeavingPipelineTask
         {
             int userTokens = context.UserEchoTrace?.TokenCount is > 0
                 ? context.UserEchoTrace.TokenCount
-                : _tokenCounter.CountTokens(context.Request.UserInput);
+                : _tokenCounter.CountTokens(context.EffectiveUserInput);
 
             baseMessages.Add(new VKChatMessage
             {
                 Role = VKChatRole.User,
-                Content = context.Request.UserInput,
+                Content = context.EffectiveUserInput,
                 TokenCount = userTokens
             });
         }

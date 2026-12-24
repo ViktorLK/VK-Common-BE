@@ -13,4 +13,5 @@ public sealed record VKStructuredOutputPreparation
     public string? TailPromptInstruction { get; init; }
     public Type? TargetType { get; init; }
     public object? ProviderState { get; init; }
+    public Func<object, string?>? NaturalLanguageExtractor { get; init; }
 }

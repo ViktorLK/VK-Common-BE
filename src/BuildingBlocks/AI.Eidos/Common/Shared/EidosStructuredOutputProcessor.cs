@@ -77,7 +77,8 @@ internal sealed class EidosStructuredOutputProcessor(
             HeaderPromptInstruction = prep.HeaderInstruction,
             TailPromptInstruction = prep.TailInstruction,
             TargetType = request.TargetType,
-            ProviderState = prep
+            ProviderState = prep,
+            NaturalLanguageExtractor = request.NaturalLanguageExtractor
         });
     }
 
@@ -108,7 +109,9 @@ internal sealed class EidosStructuredOutputProcessor(
         var envelope = matResult.Value;
         string? naturalLanguage = envelope.Model is IVKNaturalLanguageContent nlc
             ? nlc.ToNaturalLanguage()
-            : null;
+            : envelope.Model is not null
+                ? preparation.NaturalLanguageExtractor?.Invoke(envelope.Model)
+                : null;
 
         return VKResult.Success(new VKStructuredOutputResult
         {

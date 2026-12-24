@@ -18,7 +18,9 @@ internal sealed partial class CaptureFeature
         services.TryAddSingleton<VestigeAuditChannel>();
         services.TryAddSingleton<VestigeRuntimeHealthState>();
         services.TryAddSingleton<VestigeAuditSink>();
-        services.TryAddSingleton<VKAIVestigeHealthCheck>();
+        services.TryAddSingleton(sp => new VKAIVestigeHealthCheck(
+            sp.GetRequiredService<VestigeRuntimeHealthState>(),
+            sp.GetRequiredService<VKAICaptureOptions>()));
         services.AddHostedService<VestigeRedactionStartupValidator>();
         services.AddHostedService<VestigeBatchFlushWorker>();
         services.AddHealthChecks().AddCheck<VKAIVestigeHealthCheck>("vk_ai_vestige");

@@ -40,6 +40,14 @@ internal static partial class WeavingDiagnostics
         [VKMetricTag(VKWeavingDiagnosticsConstants.Tags.StageName)] string stage,
         [VKMetricTag(VKWeavingDiagnosticsConstants.Tags.Budget)] int budget);
 
+    [VKMetricCounter(
+        VKWeavingDiagnosticsConstants.Metrics.CacheAdvisorWarnings,
+        Unit = "warnings",
+        Description = "Number of prompt prefix cache invalidation warnings emitted by the Prompt Cache Advisor.")]
+    public static partial void RecordCacheWarning(
+        long count,
+        [VKMetricTag(VKWeavingDiagnosticsConstants.Tags.CacheWarningCode)] string warningCode);
+
     // --- [LoggerMessage] Generators (OR.01) ---
 
     [LoggerMessage(
@@ -65,4 +73,15 @@ internal static partial class WeavingDiagnostics
         Level = LogLevel.Warning,
         Message = "Prompt tokens ({RequiredTokens}) exceed available budget ({AvailableTokens}). SessionId: {SessionId}")]
     public static partial void ContextBudgetExceeded(this ILogger logger, VKSessionId sessionId, int requiredTokens, int availableTokens);
+
+    [LoggerMessage(
+        EventId = VKWeavingDiagnosticsConstants.Logs.CachePrefixWarning,
+        Level = LogLevel.Warning,
+        Message = "Prompt cache prefix advisory [{WarningCode}] for SessionId {SessionId}: {AdvisoryMessage} (AffectedStaticTokens: {AffectedStaticTokens})")]
+    public static partial void CachePrefixWarning(
+        this ILogger logger,
+        VKSessionId sessionId,
+        string warningCode,
+        string advisoryMessage,
+        int affectedStaticTokens);
 }

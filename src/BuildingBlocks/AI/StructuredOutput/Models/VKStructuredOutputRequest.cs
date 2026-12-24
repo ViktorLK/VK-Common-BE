@@ -13,6 +13,11 @@ public sealed record VKStructuredOutputRequest
     public string? ContractName { get; init; }
     public string? ContractVersion { get; init; }
     public VKStructuredOutputMode? PreferredMode { get; init; }
+    /// <summary>
+    /// Optional delegate extracting clean natural-language prose from a materialized structured model
+    /// when the target type cannot implement <see cref="IVKNaturalLanguageContent"/> (e.g., dynamic <c>JsonElement</c> schemas).
+    /// </summary>
+    public Func<object, string?>? NaturalLanguageExtractor { get; init; }
 
     public static VKStructuredOutputRequest ForType<T>(
         string? contractName = null,
